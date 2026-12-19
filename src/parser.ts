@@ -102,6 +102,13 @@ export interface TransactionCache {
    * liabilityAccounts is dealiased and only contains liability accounts.
    */
   liabilityAccounts: string[];
+
+  /**
+   * accountType tells the type of any (dealiased) account name, also one the
+   * file does not use yet: its declared type, else the one its prefix gives
+   * (see makeAccountTypeLookup).
+   */
+  accountType: AccountTypeLookup;
 }
 
 export interface Expenseline {
@@ -416,11 +423,14 @@ export const parse = (
     expenseAccounts,
     incomeAccounts,
     liabilityAccounts,
+    accountType: getAccountType,
   };
 };
 
 export type AccountType =
   'asset' | 'liability' | 'equity' | 'income' | 'expense' | 'unknown';
+
+export type AccountTypeLookup = (account: string) => AccountType;
 
 const accountTypeFromTagValue = (value: string): AccountType | undefined => {
   switch (value.toLowerCase()) {
@@ -436,13 +446,20 @@ const accountTypeFromTagValue = (value: string): AccountType | undefined => {
       return 'liability';
     case 'e':
     case 'equity':
-    case 'v': // Conversion is a subtype of Equity
+    case 'v': // Conversion, UnrealisedGain and Imbalance are subtypes of Equity
     case 'conversion':
+    case 'u':
+    case 'unrealisedgain':
+    case 'unrealizedgain':
+    case 'm':
+    case 'imbalance':
       return 'equity';
     case 'r':
     case 'revenue':
     case 'revenues':
     case 'income':
+    case 'g': // Gain is a subtype of Revenue
+    case 'gain':
       return 'income';
     case 'x':
     case 'expense':
@@ -456,7 +473,7 @@ const accountTypeFromTagValue = (value: string): AccountType | undefined => {
 /**
  * parseAccountTypeTag extracts the account type from the comment of an
  * `account` directive, declared with a `type:` tag.
- * See https://hledger.org/hledger.html#declaring-account-types
+ * See https://hledger.org/hledger.html#account-types
  */
 export const parseAccountTypeTag = (
   comment: string | undefined,
@@ -469,6 +486,17 @@ export const parseAccountTypeTag = (
 };
 
 /**
+ * isUnderPrefix tells whether the account is the prefix account itself or one
+ * of its subaccounts. Whole segments only: "ExpensesOther" is not under
+ * "Expenses". A trailing colon in the prefix is ignored, and an empty prefix
+ * matches nothing.
+ */
+const isUnderPrefix = (account: string, prefix: string): boolean => {
+  const name = prefix.replace(/:+$/, '');
+  return name !== '' && (account === name || account.startsWith(`${name}:`));
+};
+
+/**
  * makeAccountTypeLookup creates a function which categorizes an account name.
  * Types declared on `account` directives take precedence and are inherited by
  * subaccounts, as in hledger. Accounts without a declared type fall back to
@@ -478,7 +506,7 @@ export const makeAccountTypeLookup = (
   accountDeclarations: AccountDeclaration[],
   aliases: Map<string, string>,
   settings: ISettings,
-): ((account: string) => AccountType) => {
+): AccountTypeLookup => {
   const declaredTypes = new Map<string, AccountType>();
   accountDeclarations.forEach(({ value }) => {
     const declaredType = parseAccountTypeTag(value.comment);
@@ -499,13 +527,13 @@ export const makeAccountTypeLookup = (
       candidate = splitAt === -1 ? '' : candidate.substring(0, splitAt);
     }
 
-    if (account.startsWith(settings.assetAccountsPrefix)) {
+    if (isUnderPrefix(account, settings.assetAccountsPrefix)) {
       return 'asset';
-    } else if (account.startsWith(settings.expenseAccountsPrefix)) {
+    } else if (isUnderPrefix(account, settings.expenseAccountsPrefix)) {
       return 'expense';
-    } else if (account.startsWith(settings.incomeAccountsPrefix)) {
+    } else if (isUnderPrefix(account, settings.incomeAccountsPrefix)) {
       return 'income';
-    } else if (account.startsWith(settings.liabilityAccountsPrefix)) {
+    } else if (isUnderPrefix(account, settings.liabilityAccountsPrefix)) {
       return 'liability';
     }
     return 'unknown';

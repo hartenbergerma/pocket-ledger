@@ -16,6 +16,7 @@ import {
   getMemoFromComment,
   getTagsFromComment,
   getTotal,
+  getTransactionKind,
   getTransactionLink,
   getTransactionTag,
   makeAccountTree,
@@ -759,13 +760,59 @@ describe('filterTransactions', () => {
   });
 });
 
+describe('getTransactionKind()', () => {
+  test('classifies by the account prefixes', () => {
+    const contents = `2021-01-01 Grocer
+    Expenses:Food    $20.00
+    Assets:Checking
+
+2021-01-02 Employer
+    Assets:Checking    $500.00
+    Income:Salary
+
+2021-01-03 Card payment
+    Liabilities:Visa    $100.00
+    Assets:Checking`;
+    const txCache = parse(contents, settingsWithDefaults({}));
+    expect(
+      txCache.transactions.map((tx) =>
+        getTransactionKind(tx, txCache.accountType),
+      ),
+    ).toEqual(['expense', 'income', 'transfer']);
+  });
+
+  test('declared account types take precedence over the prefixes', () => {
+    const contents = `account Ausgaben    ; type: X
+account Einnahmen   ; type: R
+account Expenses:Side Hustle ; type: R
+
+2021-01-01 Grocer
+    Ausgaben:Lebensmittel    €20.00
+    Vermögen:Bank
+
+2021-01-02 Employer
+    Vermögen:Bank    €500.00
+    Einnahmen:Gehalt
+
+2021-01-03 Client
+    Assets:Checking    $100.00
+    Expenses:Side Hustle`;
+    const txCache = parse(contents, settingsWithDefaults({}));
+    expect(txCache.parsingErrors).toEqual([]);
+    expect(
+      txCache.transactions.map((tx) =>
+        getTransactionKind(tx, txCache.accountType),
+      ),
+    ).toEqual(['expense', 'income', 'income']);
+  });
+});
+
 describe('getAccountsForPayee()', () => {
   const kindOf = (
     kind: 'expense' | 'income' | 'transfer',
   ): NonNullable<Parameters<typeof getAccountsForPayee>[2]> => ({
     kind,
-    incomePrefix: 'Income',
-    expensePrefix: 'Expenses',
+    accountType: parse('', settingsWithDefaults({})).accountType,
   });
 
   test('With a type, only transactions of that type are used', () => {

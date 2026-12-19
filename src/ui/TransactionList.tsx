@@ -1,5 +1,6 @@
 import { LedgerModifier } from '../file-interface';
 import {
+  AccountTypeLookup,
   EnhancedExpenseLine,
   EnhancedTransaction,
   TransactionCache,
@@ -120,6 +121,7 @@ const txParts = (
   tx: EnhancedTransaction,
   currencySymbol: string,
   settings: ISettings,
+  accountType: AccountTypeLookup,
   onAddToken?: (token: string) => void,
   updater?: LedgerModifier,
 ): TxParts => {
@@ -132,11 +134,7 @@ const txParts = (
   );
   const tags = getVisibleTransactionTags(tx);
   const link = getTransactionLink(tx);
-  const kind = getTransactionKind(
-    tx,
-    settings.incomeAccountsPrefix,
-    settings.expenseAccountsPrefix,
-  );
+  const kind = getTransactionKind(tx, accountType);
 
   return {
     className: `ledger-kind-${kind}${
@@ -342,7 +340,12 @@ export const TransactionList: React.FC<{
       ) : null}
       <div className="ledger-card-measure" ref={measureRef} aria-hidden="true">
         {visible.map((tx) => {
-          const parts = txParts(tx, props.currencySymbol, props.settings);
+          const parts = txParts(
+            tx,
+            props.currencySymbol,
+            props.settings,
+            props.txCache.accountType,
+          );
           return (
             <div key={txKey(tx)} className={parts.className}>
               {parts.date}
@@ -395,6 +398,7 @@ export const TransactionEntry: React.FC<{
     props.tx,
     props.currencySymbol,
     props.settings,
+    props.txCache.accountType,
     props.onAddToken,
     props.updater,
   );

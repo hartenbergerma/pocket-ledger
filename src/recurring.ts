@@ -3,6 +3,7 @@ import { roundCents } from './generic-utils';
 import { nextWorkday } from './holidays';
 import { newLedgerParser } from './ledger-grammar';
 import type {
+  AccountTypeLookup,
   Commentline,
   EnhancedExpenseLine,
   EnhancedTransaction,
@@ -17,6 +18,7 @@ import {
   getMemoFromComment,
   getTagsFromComment,
   getTotalAsNum,
+  kindFromAccounts,
   recurringInstanceId as instanceScheduleId,
   recurringTagFor,
 } from './transaction-utils';
@@ -373,31 +375,22 @@ export const monthlyOccurrenceRate = (rt: RecurringTransaction): number =>
     ? WEEKS_PER_MONTH / rt.intervalCount
     : 1 / rt.intervalCount;
 
-const startsWithPrefix = (account: string, prefix: string): boolean =>
-  prefix !== '' && (account === prefix || account.startsWith(`${prefix}:`));
-
 /**
  * recurringTransactionKind classifies a recurring transaction as income or an
- * expense based on the account prefixes configured in the plugin settings. A
+ * expense by the type of its accounts (see TransactionCache.accountType). A
  * transaction that posts to an income account is treated as income; one that
  * posts to an expense account is treated as an expense. Anything else (e.g. a
  * transfer between asset accounts) is 'other' and excluded from the averages.
  */
 export const recurringTransactionKind = (
   rt: RecurringTransaction,
-  incomePrefix: string,
-  expensePrefix: string,
+  accountType: AccountTypeLookup,
 ): 'income' | 'expense' | 'other' => {
   const accounts = rt.expenselines
     .filter((line): line is EnhancedExpenseLine => 'account' in line)
     .map((line) => line.dealiasedAccount);
-  if (accounts.some((a) => startsWithPrefix(a, incomePrefix))) {
-    return 'income';
-  }
-  if (accounts.some((a) => startsWithPrefix(a, expensePrefix))) {
-    return 'expense';
-  }
-  return 'other';
+  const kind = kindFromAccounts(accounts, accountType);
+  return kind === 'transfer' ? 'other' : kind;
 };
 
 export interface MonthlyRecurringTotals {
@@ -417,15 +410,14 @@ export interface MonthlyRecurringTotals {
  */
 export const averageMonthlyRecurringTotals = (
   rts: RecurringTransaction[],
-  incomePrefix: string,
-  expensePrefix: string,
+  accountType: AccountTypeLookup,
 ): MonthlyRecurringTotals =>
   rts.reduce<MonthlyRecurringTotals>(
     (totals, rt) => {
       if (rt.endDate && rt.nextDate > rt.endDate) {
         return totals;
       }
-      const kind = recurringTransactionKind(rt, incomePrefix, expensePrefix);
+      const kind = recurringTransactionKind(rt, accountType);
       if (kind === 'other') {
         return totals;
       }

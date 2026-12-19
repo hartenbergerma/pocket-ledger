@@ -217,8 +217,6 @@ export class AddExpenseModal extends Modal {
         autoFocus: this.operation === 'new',
         updater: this.updater,
         txCache: this.plugin.txCache,
-        incomeAccountsPrefix: this.plugin.settings.incomeAccountsPrefix,
-        expenseAccountsPrefix: this.plugin.settings.expenseAccountsPrefix,
         onDirtyChange: (dirty: boolean) => {
           this.dirty = dirty;
         },

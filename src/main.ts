@@ -449,7 +449,7 @@ ${window.moment().format('YYYY-MM-DD')} Starting Balances
     ; Add a line for each bank account or credit card
     c:Chase                   $-250.45
     b:BankOfAmerica    $450.27
-    StartingBalance      ; Leave this line alone
+    Equity:Opening Balances      ; Leave this line alone
 
 ; I highly recommend reading through the Ledger documentation about the basics
 ; of accounting with Ledger

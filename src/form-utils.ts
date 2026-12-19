@@ -1,4 +1,5 @@
 import { roundCents } from './generic-utils';
+import type { AccountTypeLookup } from './parser';
 import { kindFromAccounts, TransactionKind } from './transaction-utils';
 
 /**
@@ -15,31 +16,19 @@ export const nextKind = (kind: TransactionKind): TransactionKind =>
 export const kindName = (kind: TransactionKind): string =>
   kind === 'expense' ? 'Expense' : kind === 'income' ? 'Income' : 'Transfer';
 
-export interface KindPrefixes {
-  incomePrefix: string;
-  expensePrefix: string;
-}
-
 /**
  * accountsKind returns the type the accounts make the transaction, or
  * undefined while any account is still empty (nothing to judge yet).
  */
 export const accountsKind = (
   accounts: string[],
-  prefixes: KindPrefixes,
+  accountType: AccountTypeLookup,
 ): TransactionKind | undefined => {
   if (accounts.length === 0 || accounts.some((a) => a.trim() === '')) {
     return undefined;
   }
-  return kindFromAccounts(
-    accounts,
-    prefixes.incomePrefix,
-    prefixes.expensePrefix,
-  );
+  return kindFromAccounts(accounts, accountType);
 };
-
-const isUnder = (account: string, prefix: string): boolean =>
-  account === prefix || account.startsWith(`${prefix}:`);
 
 /**
  * kindExplanation is the one-line note shown when the accounts make the
@@ -49,14 +38,14 @@ const isUnder = (account: string, prefix: string): boolean =>
 export const kindExplanation = (
   accounts: string[],
   kind: TransactionKind,
-  prefixes: KindPrefixes,
+  accountType: AccountTypeLookup,
 ): string => {
   if (kind === 'income') {
-    const account = accounts.find((a) => isUnder(a, prefixes.incomePrefix));
+    const account = accounts.find((a) => accountType(a) === 'income');
     return `${account} is an income account, so this is saved as income.`;
   }
   if (kind === 'expense') {
-    const account = accounts.find((a) => isUnder(a, prefixes.expensePrefix));
+    const account = accounts.find((a) => accountType(a) === 'expense');
     return `${account} is an expense account, so this is saved as an expense.`;
   }
   return 'Neither account is an income or expense account, so this is saved as a transfer.';

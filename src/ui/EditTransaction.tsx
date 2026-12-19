@@ -367,8 +367,6 @@ export const EditTransaction: React.FC<{
   operation: Operation;
   updater: LedgerModifier;
   txCache: TransactionCache;
-  incomeAccountsPrefix: string;
-  expenseAccountsPrefix: string;
   // 'modal' when shown in the Add to Ledger window, 'inline' when it opens
   // inside a card of the dashboard lists.
   variant?: 'modal' | 'inline';
@@ -383,10 +381,7 @@ export const EditTransaction: React.FC<{
   autoFocus?: boolean;
 }> = (props): JSX.Element => {
   const variant = props.variant ?? 'modal';
-  const prefixes = {
-    incomePrefix: props.incomeAccountsPrefix,
-    expensePrefix: props.expenseAccountsPrefix,
-  };
+  const { accountType } = props.txCache;
 
   // When editing an existing recurring transaction the form is pre-filled from
   // it rather than from a regular transaction.
@@ -449,11 +444,7 @@ export const EditTransaction: React.FC<{
 
   const initialKind: TransactionKind = isNew
     ? 'expense'
-    : getTransactionKind(
-        effectiveInitial,
-        props.incomeAccountsPrefix,
-        props.expenseAccountsPrefix,
-      );
+    : getTransactionKind(effectiveInitial, accountType);
 
   const initialLines: Line[] = isNew
     ? [emptyLine(0), emptyLine(1)]
@@ -652,7 +643,7 @@ export const EditTransaction: React.FC<{
 
     const accounts = getAccountsForPayee(props.txCache.transactions, payee, {
       kind,
-      ...prefixes,
+      accountType,
     });
     if (accounts.length === 0) {
       if (hadAutofill) {
@@ -1112,7 +1103,7 @@ export const EditTransaction: React.FC<{
           const toCount = lines.length - 1;
           const multi = toCount > 1;
           const accounts = lines.map((l) => l.account);
-          const derived = accountsKind(accounts, prefixes);
+          const derived = accountsKind(accounts, accountType);
           const showErrors = formik.submitCount > 0;
           const errors = formik.errors as ValueErrors;
           const firstError =
@@ -1120,7 +1111,7 @@ export const EditTransaction: React.FC<{
 
           const kindNote =
             derived && derived !== intent
-              ? kindExplanation(accounts, derived, prefixes)
+              ? kindExplanation(accounts, derived, accountType)
               : undefined;
 
           const balance = multi
@@ -1215,7 +1206,7 @@ export const EditTransaction: React.FC<{
                   const nextAccounts = accounts.map((a, i) =>
                     i === index ? value : a,
                   );
-                  const kind = accountsKind(nextAccounts, prefixes);
+                  const kind = accountsKind(nextAccounts, accountType);
                   if (kind) {
                     setKind(kind, false);
                   }
@@ -1296,7 +1287,7 @@ export const EditTransaction: React.FC<{
                       // With complete accounts the type stays what they make
                       // it; the note then says why.
                       const fixed = accountsTouched.current
-                        ? accountsKind(accounts, prefixes)
+                        ? accountsKind(accounts, accountType)
                         : undefined;
                       if (fixed && fixed !== next) {
                         setPulse((p) => p + 1);

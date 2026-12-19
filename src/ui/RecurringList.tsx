@@ -228,8 +228,9 @@ interface RecurringRow {
 /**
  * RecurringAverage renders a short summary of the average monthly recurring
  * expenses and income, e.g. "Ø $1500/month expenses · $3000/month income".
- * Expenses and income are classified by the account prefixes in the plugin
- * settings. Renders nothing when both averages round to zero.
+ * Expenses and income are classified by account type (see
+ * TransactionCache.accountType). Renders nothing when both averages round to
+ * zero.
  */
 const RecurringAverage: React.FC<{
   txCache: TransactionCache;
@@ -239,14 +240,9 @@ const RecurringAverage: React.FC<{
     () =>
       averageMonthlyRecurringTotals(
         txCache.recurringTransactions,
-        settings.incomeAccountsPrefix,
-        settings.expenseAccountsPrefix,
+        txCache.accountType,
       ),
-    [
-      txCache.recurringTransactions,
-      settings.incomeAccountsPrefix,
-      settings.expenseAccountsPrefix,
-    ],
+    [txCache.recurringTransactions, txCache.accountType],
   );
 
   const expenses = Math.round(totals.expenses);
@@ -284,11 +280,7 @@ const useRecurringRows = (
         const { from, to } = accountsFor(rt, settings.accountNameSegments);
         const dueDate = effectiveDueDate(rt, country);
         const tx = materializeTransaction(rt, dueDate);
-        const kind = getTransactionKind(
-          tx,
-          settings.incomeAccountsPrefix,
-          settings.expenseAccountsPrefix,
-        );
+        const kind = getTransactionKind(tx, txCache.accountType);
         return {
           rt,
           dueDate,
@@ -308,8 +300,7 @@ const useRecurringRows = (
     txCache.recurringTransactions,
     settings.holidayCountry,
     settings.currencySymbol,
-    settings.incomeAccountsPrefix,
-    settings.expenseAccountsPrefix,
+    txCache.accountType,
     settings.accountNameSegments,
   ]);
 

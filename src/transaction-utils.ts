@@ -1,5 +1,6 @@
 import { prefixEditDistanceWithin, roundCents } from './generic-utils';
 import {
+  AccountTypeLookup,
   Commentline,
   EnhancedExpenseLine,
   EnhancedTransaction,
@@ -199,17 +200,17 @@ export type TransactionKind = 'income' | 'expense' | 'transfer';
  * getTransactionKind classifies a transaction by the accounts it touches:
  * anything involving an income account is income, otherwise anything involving
  * an expense account is an expense, and the rest (e.g. asset to liability) are
- * transfers.
+ * transfers. accountType (see TransactionCache.accountType) gives the type of
+ * each account: its declared type, else the one its prefix gives.
  */
 export const getTransactionKind = (
   tx: EnhancedTransaction,
-  incomePrefix: string,
-  expensePrefix: string,
+  accountType: AccountTypeLookup,
 ): TransactionKind => {
   const accounts = tx.value.expenselines
     .filter((line): line is EnhancedExpenseLine => 'account' in line)
     .flatMap((line) => [line.account, line.dealiasedAccount]);
-  return kindFromAccounts(accounts, incomePrefix, expensePrefix);
+  return kindFromAccounts(accounts, accountType);
 };
 
 /**
@@ -220,15 +221,13 @@ export const getTransactionKind = (
  */
 export const kindFromAccounts = (
   accounts: string[],
-  incomePrefix: string,
-  expensePrefix: string,
+  accountType: AccountTypeLookup,
 ): TransactionKind => {
-  const matches = (prefix: string): boolean =>
-    accounts.some((a) => a === prefix || a.startsWith(`${prefix}:`));
-  if (matches(incomePrefix)) {
+  const types = accounts.map(accountType);
+  if (types.includes('income')) {
     return 'income';
   }
-  if (matches(expensePrefix)) {
+  if (types.includes('expense')) {
     return 'expense';
   }
   return 'transfer';
@@ -466,8 +465,7 @@ export const getAccountsForPayee = (
   payee: string,
   kind?: {
     kind: TransactionKind;
-    incomePrefix: string;
-    expensePrefix: string;
+    accountType: AccountTypeLookup;
   },
 ): string[] => {
   const match = txs.reduce<EnhancedTransaction | undefined>((latest, tx) => {
@@ -476,8 +474,7 @@ export const getAccountsForPayee = (
     }
     if (
       kind &&
-      getTransactionKind(tx, kind.incomePrefix, kind.expensePrefix) !==
-        kind.kind
+      getTransactionKind(tx, kind.accountType) !== kind.kind
     ) {
       return latest;
     }

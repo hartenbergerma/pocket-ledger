@@ -6,8 +6,13 @@ import {
   normalizeAmountInput,
   splitBalance,
 } from '../src/form-utils';
+import { parse } from '../src/parser';
+import { settingsWithDefaults } from '../src/settings';
+import * as moment from 'moment';
 
-const prefixes = { incomePrefix: 'Income', expensePrefix: 'Expenses' };
+window.moment = moment;
+
+const { accountType } = parse('', settingsWithDefaults({}));
 
 describe('nextKind()', () => {
   test('cycles expense → income → transfer → expense', () => {
@@ -19,31 +24,53 @@ describe('nextKind()', () => {
 
 describe('accountsKind()', () => {
   test('is undefined while an account is missing', () => {
-    expect(accountsKind([], prefixes)).toBeUndefined();
-    expect(accountsKind(['Expenses:Food', ''], prefixes)).toBeUndefined();
-    expect(accountsKind(['Expenses:Food', '  '], prefixes)).toBeUndefined();
+    expect(accountsKind([], accountType)).toBeUndefined();
+    expect(accountsKind(['Expenses:Food', ''], accountType)).toBeUndefined();
+    expect(accountsKind(['Expenses:Food', '  '], accountType)).toBeUndefined();
   });
 
   test('classifies complete account sets', () => {
-    expect(accountsKind(['Expenses:Food', 'Assets:Checking'], prefixes)).toBe(
+    expect(accountsKind(['Expenses:Food', 'Assets:Checking'], accountType)).toBe(
       'expense',
     );
-    expect(accountsKind(['Assets:Checking', 'Income:Salary'], prefixes)).toBe(
+    expect(accountsKind(['Assets:Checking', 'Income:Salary'], accountType)).toBe(
       'income',
     );
-    expect(accountsKind(['Assets:Savings', 'Assets:Checking'], prefixes)).toBe(
+    expect(accountsKind(['Assets:Savings', 'Assets:Checking'], accountType)).toBe(
       'transfer',
     );
     // Paying off a credit card is a transfer.
     expect(
-      accountsKind(['Liabilities:Visa', 'Assets:Checking'], prefixes),
+      accountsKind(['Liabilities:Visa', 'Assets:Checking'], accountType),
     ).toBe('transfer');
   });
 
   test('only matches whole account segments', () => {
     expect(
-      accountsKind(['ExpensesOther:Food', 'Assets:Checking'], prefixes),
+      accountsKind(['ExpensesOther:Food', 'Assets:Checking'], accountType),
     ).toBe('transfer');
+  });
+
+  test('declared account types take precedence over the prefixes', () => {
+    const declared = parse(
+      'account Ausgaben ; type: X\naccount Einnahmen ; type: R',
+      settingsWithDefaults({}),
+    ).accountType;
+    expect(accountsKind(['Ausgaben:Food', 'Assets:Checking'], declared)).toBe(
+      'expense',
+    );
+    expect(accountsKind(['Assets:Checking', 'Einnahmen'], declared)).toBe(
+      'income',
+    );
+    expect(
+      kindExplanation(
+        ['Ausgaben:Food', 'Assets:Checking'],
+        'expense',
+        declared,
+      ),
+    ).toBe(
+      'Ausgaben:Food is an expense account, so this is saved as an expense.',
+    );
   });
 });
 
@@ -53,19 +80,19 @@ describe('kindExplanation()', () => {
       kindExplanation(
         ['Expenses:Food', 'Assets:Checking'],
         'expense',
-        prefixes,
+        accountType,
       ),
     ).toBe(
       'Expenses:Food is an expense account, so this is saved as an expense.',
     );
     expect(
-      kindExplanation(['Assets:Checking', 'Income:Salary'], 'income', prefixes),
+      kindExplanation(['Assets:Checking', 'Income:Salary'], 'income', accountType),
     ).toBe('Income:Salary is an income account, so this is saved as income.');
     expect(
       kindExplanation(
         ['Assets:Savings', 'Assets:Checking'],
         'transfer',
-        prefixes,
+        accountType,
       ),
     ).toContain('saved as a transfer');
   });
