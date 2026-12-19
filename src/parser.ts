@@ -1,4 +1,5 @@
 import { Error, TxError } from './error';
+import { isBlankLedger, isExampleLedger } from './example-ledger';
 import { roundCents, uniq } from './generic-utils';
 import { newLedgerParser } from './ledger-grammar';
 import {
@@ -109,6 +110,12 @@ export interface TransactionCache {
    * (see makeAccountTypeLookup).
    */
   accountType: AccountTypeLookup;
+
+  /** isExample is true while the file is the example ledger. */
+  isExample: boolean;
+
+  /** isBlank is true while the file holds nothing but whitespace. */
+  isBlank: boolean;
 }
 
 export interface Expenseline {
@@ -424,6 +431,8 @@ export const parse = (
     incomeAccounts,
     liabilityAccounts,
     accountType: getAccountType,
+    isExample: isExampleLedger(fileContents),
+    isBlank: isBlankLedger(fileContents),
   };
 };
 
@@ -497,10 +506,18 @@ const isUnderPrefix = (account: string, prefix: string): boolean => {
 };
 
 /**
+ * isEquityByName tells whether an account is named as equity, as hledger
+ * recognises it: "Equity" or one of its subaccounts, in any capitals.
+ */
+const isEquityByName = (account: string): boolean =>
+  /^equity(:|$)/i.test(account);
+
+/**
  * makeAccountTypeLookup creates a function which categorizes an account name.
  * Types declared on `account` directives take precedence and are inherited by
  * subaccounts, as in hledger. Accounts without a declared type fall back to
- * matching the account name prefixes from the plugin settings.
+ * matching the account name prefixes from the plugin settings, and accounts
+ * under "Equity" (which has no prefix setting) are equity.
  */
 export const makeAccountTypeLookup = (
   accountDeclarations: AccountDeclaration[],
@@ -535,6 +552,8 @@ export const makeAccountTypeLookup = (
       return 'income';
     } else if (isUnderPrefix(account, settings.liabilityAccountsPrefix)) {
       return 'liability';
+    } else if (isEquityByName(account)) {
+      return 'equity';
     }
     return 'unknown';
   };

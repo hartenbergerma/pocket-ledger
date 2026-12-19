@@ -1,4 +1,5 @@
 import { LedgerModifier } from '../file-interface';
+import { isInitialBalancesTransaction, ledgerIsEmpty } from '../form-utils';
 import {
   AccountTypeLookup,
   EnhancedExpenseLine,
@@ -218,6 +219,8 @@ export const TransactionList: React.FC<{
   pageSize?: number;
   segment?: ChartSegment | null;
   onClearSegment?: () => void;
+  // Adds a transaction: the empty ledger's "Add initial balances" button.
+  onAdd?: () => void;
 }> = (props): JSX.Element => {
   const pageSize = props.pageSize ?? 10;
   const [visibleCount, setVisibleCount] = React.useState(pageSize);
@@ -273,13 +276,16 @@ export const TransactionList: React.FC<{
   const choice = useCardLayout(rootRef, measureRef, visible, chooseTxLayout);
   const editor = useInlineEditor();
 
+  // With no transactions yet, the first one records the initial balances.
+  const empty = ledgerIsEmpty(props.txCache);
+
   // A new transaction opens as a card at the top of the list, whatever the
   // filters show.
   const newCard =
     editor && editor.openKey === NEW_KEY ? (
       <div className="ledger-card is-editing ledger-card-new">
         <CardFormTitle
-          title="Add transaction"
+          title={empty ? 'Add initial balances' : 'Add transaction'}
           onClose={() => editor.request(null)}
         />
         <InlineForm
@@ -297,6 +303,27 @@ export const TransactionList: React.FC<{
     props.segment && props.onClearSegment ? (
       <SegmentBanner segment={props.segment} onClear={props.onClearSegment} />
     ) : null;
+
+  if (empty) {
+    return (
+      <TxListStyle ref={rootRef}>
+        {newCard ?? (
+          <div className="ledger-empty-ledger">
+            <div className="ledger-empty-ledger-title">No transactions yet</div>
+            <p>
+              Begin with the current balances of your accounts, such as bank
+              accounts, savings, cash and credit cards.
+            </p>
+            {props.onAdd ? (
+              <button type="button" className="mod-cta" onClick={props.onAdd}>
+                Add initial balances
+              </button>
+            ) : null}
+          </div>
+        )}
+      </TxListStyle>
+    );
+  }
 
   if (transactions.length === 0) {
     return (
@@ -378,7 +405,11 @@ export const TransactionEntry: React.FC<{
     return (
       <div className="ledger-card is-editing">
         <CardFormTitle
-          title="Edit transaction"
+          title={
+            isInitialBalancesTransaction(props.tx, props.txCache.accountType)
+              ? 'Edit initial balances'
+              : 'Edit transaction'
+          }
           onClose={() => editor.request(null)}
         />
         <InlineForm

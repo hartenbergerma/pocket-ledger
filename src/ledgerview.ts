@@ -32,23 +32,7 @@ export class LedgerView extends TextFileView {
       if (this.hasUnsavedChanges() && !(await this.confirmLeave())) {
         return;
       }
-      const state = leaf.view.getState();
-      // Record that this leaf deliberately shows the raw file, or the global
-      // setViewState patch (main.ts) would convert it straight back to the
-      // dashboard.
-      plugin.markMarkdownOverride(leaf);
-      void leaf.setViewState(
-        {
-          type: 'markdown',
-          // Open in source mode explicitly: switching this Markdown view to
-          // reading mode is what brings the dashboard back (see
-          // maybeShowDashboardOnReadingMode in main.ts), so a default of
-          // reading mode would bounce straight back to the dashboard.
-          state: { ...state, mode: 'source' },
-          popstate: true,
-        } as ViewState,
-        { focus: true },
-      );
+      await this.showFileAsText();
     });
 
     this.redraw();
@@ -64,6 +48,31 @@ export class LedgerView extends TextFileView {
     // (the file-open handler and the "Open as Ledger file" menu item in
     // main.ts), which do not consult this method.
     return false;
+  }
+
+  /**
+   * showFileAsText shows the ledger file as text, in source mode, in this
+   * view's leaf (the pencil action).
+   */
+  public async showFileAsText(): Promise<void> {
+    const leaf = this.leaf;
+    const state = this.getState();
+    // Record that this leaf deliberately shows the raw file, or the global
+    // setViewState patch (main.ts) would convert it straight back to the
+    // dashboard.
+    this.plugin.markMarkdownOverride(leaf);
+    await leaf.setViewState(
+      {
+        type: 'markdown',
+        // Open in source mode explicitly: switching this Markdown view to
+        // reading mode is what brings the dashboard back (see
+        // maybeShowDashboardOnReadingMode in main.ts), so a default of
+        // reading mode would bounce straight back to the dashboard.
+        state: { ...state, mode: 'source' },
+        popstate: true,
+      } as ViewState,
+      { focus: true },
+    );
   }
 
   public getViewType(): string {
@@ -169,6 +178,7 @@ export class LedgerView extends TextFileView {
           txCache: this.txCache,
           updater: this.updateInterface,
           registerLeaveGuard: this.setLeaveGuard,
+          onStartOwnLedger: () => void this.startOwnLedger(),
         }),
         this.contentEl,
       );
@@ -179,6 +189,15 @@ export class LedgerView extends TextFileView {
       const span = contentEl.createSpan();
       span.setText('Loading...');
     }
+  };
+
+  // The example's banner button: unsaved form changes go first, as the file
+  // is about to be replaced.
+  private readonly startOwnLedger = async (): Promise<void> => {
+    if (this.hasUnsavedChanges() && !(await this.confirmLeave())) {
+      return;
+    }
+    this.plugin.tutorial.openStartDialog(this.leaf);
   };
 
   private readonly setLeaveGuard = (guard: LeaveGuard | null): void => {

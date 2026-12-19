@@ -126,7 +126,17 @@ export const Tour: React.FC<{
   doc: Document;
   /** completed: the user went through to the end (rather than closing it). */
   onEnd: (completed: boolean) => void;
-}> = ({ steps, doc, onEnd }): JSX.Element => {
+  /** Show the step count ("2 of 9") in the card's head. Default: true. */
+  progress?: boolean;
+  /** Offer "Skip tour" on the first step. Default: true. */
+  skippable?: boolean;
+}> = ({
+  steps,
+  doc,
+  onEnd,
+  progress = true,
+  skippable = true,
+}): JSX.Element => {
   const win = doc.defaultView ?? window;
   // Obsidian switches between its phone and tablet layouts as the window
   // changes size, so look at the page rather than at the device.
@@ -296,6 +306,39 @@ export const Tour: React.FC<{
     step.action === undefined ? { label: last ? 'Done' : 'Next' } : step.action;
   const body = isRenderFunction(step.body) ? step.body() : step.body;
 
+  const leftButton =
+    index === 0 ? (
+      skippable ? (
+        <button type="button" onClick={() => onEnd(false)}>
+          Skip tour
+        </button>
+      ) : null
+    ) : step.noBack ? null : (
+      <button type="button" onClick={() => go(-1)}>
+        Back
+      </button>
+    );
+  const rightButton =
+    action === null ? (
+      step.hint ? (
+        <span className="ledger-tour-hint">{step.hint}</span>
+      ) : null
+    ) : (
+      <button
+        type="button"
+        className="mod-cta"
+        onClick={() => {
+          if (action.run) {
+            action.run();
+          } else {
+            go(1);
+          }
+        }}
+      >
+        {action.label}
+      </button>
+    );
+
   const viewW = win.innerWidth;
   const viewH = win.innerHeight;
 
@@ -351,7 +394,7 @@ export const Tour: React.FC<{
       >
         <div className="ledger-tour-head">
           <span className="ledger-tour-progress">
-            {number} of {counted}
+            {progress ? `${number} of ${counted}` : ''}
           </span>
           <button
             ref={closeRef}
@@ -364,36 +407,13 @@ export const Tour: React.FC<{
         </div>
         <div className="ledger-tour-title">{step.title}</div>
         <div className="ledger-tour-body">{body}</div>
-        <div className="ledger-tour-buttons">
-          {index === 0 ? (
-            <button type="button" onClick={() => onEnd(false)}>
-              Skip tour
-            </button>
-          ) : step.noBack ? (
-            <span />
-          ) : (
-            <button type="button" onClick={() => go(-1)}>
-              Back
-            </button>
-          )}
-          {action === null ? (
-            <span className="ledger-tour-hint">{step.hint}</span>
-          ) : (
-            <button
-              type="button"
-              className="mod-cta"
-              onClick={() => {
-                if (action.run) {
-                  action.run();
-                } else {
-                  go(1);
-                }
-              }}
-            >
-              {action.label}
-            </button>
-          )}
-        </div>
+        {/* A card that moves on by itself may have no buttons at all. */}
+        {leftButton || rightButton ? (
+          <div className="ledger-tour-buttons">
+            {leftButton ?? <span />}
+            {rightButton}
+          </div>
+        ) : null}
       </div>
     </>
   );

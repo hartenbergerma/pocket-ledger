@@ -1,28 +1,57 @@
-import { LedgerViewType } from './ledgerview';
+import { uniquePath } from './attachment-utils';
+import {
+  exampleLedger,
+  isBlankLedger,
+  isExampleLedger,
+} from './example-ledger';
+import { accountPrefixes } from './form-utils';
+import { LedgerView, LedgerViewType } from './ledgerview';
 import type LedgerPlugin from './main';
-import { Tour } from './ui/Tour';
-import { tutorialSteps } from './ui/tutorialSteps';
-import { MarkdownView, Platform, WorkspaceLeaf } from 'obsidian';
+import { StartOwnLedgerModal } from './modals';
+import { Tour, TourStep } from './ui/Tour';
+import {
+  initialBalancesStep,
+  ledgerReadyStep,
+  pasteSteps,
+  tutorialSteps,
+} from './ui/tutorialSteps';
+import { MarkdownView, Notice, Platform, TFile, WorkspaceLeaf } from 'obsidian';
 import React from 'react';
 import ReactDOM from 'react-dom';
 
-/** tutorialIndex once the tour was finished or closed. */
+/** tutorialIndex once part 1 (the dashboard tour) was finished or closed. */
 export const TUTORIAL_DONE = -1;
 
-/** How long the dashboard gets to draw before the tour starts, in ms. */
+/** How long the dashboard gets to draw before a tour starts, in ms. */
 const START_DELAY = 400;
 
+/** The two ways to start one's own ledger from the example. */
+export type OwnLedgerStart = 'scratch' | 'paste';
+
 /**
- * Tutorial runs the dashboard tour (see ui/tutorialSteps.tsx). It belongs to
- * the plugin rather than to the dashboard: the tour goes on while the add form
- * is open and while the ledger file is shown as text, and the dashboard
- * redrawing (e.g. after saving a transaction) must not restart it.
+ * Tutorial runs the tutorial's tours and cards. It belongs to the plugin
+ * rather than to the dashboard: a tour goes on while the add form is open and
+ * while the ledger file is shown as text, and the dashboard redrawing (e.g.
+ * after saving a transaction) must not restart it.
+ *
+ * Part 1 is the dashboard tour (see ui/tutorialSteps.tsx), shown the first
+ * time the dashboard opens, on the example ledger if the file is blank. On the
+ * example it ends at "Start your own ledger", which empties the file: the user
+ * then starts from scratch or pastes a ledger they already have. Part 2 is the
+ * first transaction of an empty ledger, its initial balances: a card explains
+ * the form, and a last card follows once they are saved. Pasting a ledger
+ * makes part 2 unnecessary.
  */
 export class Tutorial {
   private readonly plugin: LedgerPlugin;
   private root: HTMLElement | null = null;
+  // The leaf a tour follows (part 1, pasting); null for a card on its own.
   private leaf: WorkspaceLeaf | null = null;
+  // A part 1 tour about to start: its timer, in the leaf's window.
   private pending: number | null = null;
+  private pendingWin: Window | null = null;
+  // Set while a blank ledger file is being filled with the example.
+  private preparing = false;
 
   constructor(plugin: LedgerPlugin) {
     this.plugin = plugin;
@@ -37,13 +66,14 @@ export class Tutorial {
   }
 
   /**
-   * maybeStart starts the tour in `leaf` the first time the dashboard is
-   * shown, until the user has finished or closed it once.
+   * maybeStart starts part 1 in `leaf` the first time the dashboard is shown,
+   * until the user has finished or closed it once.
    */
   public maybeStart(leaf: WorkspaceLeaf): void {
     if (
       this.running ||
       this.pending !== null ||
+      this.preparing ||
       this.plugin.settings.tutorialIndex === TUTORIAL_DONE
     ) {
       return;
@@ -51,22 +81,34 @@ export class Tutorial {
     this.startSoon(leaf);
   }
 
-  /** startSoon starts the tour in `leaf` once the dashboard has drawn. */
+  /**
+   * startSoon starts part 1 in `leaf` once the dashboard has drawn. A blank
+   * ledger file is filled with the example first, for the tour to show.
+   */
   public startSoon(leaf: WorkspaceLeaf): void {
     const win = leaf.view.containerEl.win;
-    if (this.pending !== null) {
-      win.clearTimeout(this.pending);
-    }
-    this.pending = win.setTimeout(() => {
-      this.pending = null;
-      // Only in a dashboard the user can see (not a background tab).
-      if (
-        leaf.view.getViewType() === LedgerViewType &&
-        leaf.view.containerEl.isShown()
-      ) {
-        this.start(leaf);
-      }
-    }, START_DELAY);
+    this.cancelPending();
+    this.preparing = true;
+    this.prepareLedger()
+      .then((isExample) => {
+        this.preparing = false;
+        this.pendingWin = win;
+        this.pending = win.setTimeout(() => {
+          this.pending = null;
+          this.pendingWin = null;
+          // Only in a dashboard the user can see (not a background tab).
+          if (
+            leaf.view.getViewType() === LedgerViewType &&
+            leaf.view.containerEl.isShown()
+          ) {
+            this.start(leaf, isExample);
+          }
+        }, START_DELAY);
+      })
+      .catch((e) => {
+        this.preparing = false;
+        console.error('ledger: could not start the tutorial', e);
+      });
   }
 
   public stop(): void {
@@ -78,12 +120,124 @@ export class Tutorial {
     this.leaf = null;
   }
 
-  private start(leaf: WorkspaceLeaf): void {
+  /**
+   * openStartDialog asks how the user wants to start their own ledger (the
+   * example's banner button), then replaces the example.
+   */
+  public openStartDialog(leaf: WorkspaceLeaf): void {
+    new StartOwnLedgerModal(this.plugin.app, (choice) => {
+      this.startOwnLedger(choice, leaf).catch((e) => {
+        console.error('ledger: could not replace the example ledger', e);
+        new Notice('Could not replace the example ledger.');
+      });
+    }).open();
+  }
+
+  /**
+   * explainInitialBalances shows the card that explains the initial balances
+   * form `form`, unless the tutorial is over. onClose runs once the card is
+   * closed. Returns whether the card is shown.
+   */
+  public explainInitialBalances(
+    form: HTMLElement,
+    onClose: () => void,
+  ): boolean {
+    if (this.plugin.settings.tutorialFinished || this.running) {
+      return false;
+    }
+    this.run([initialBalancesStep(form)], form.ownerDocument, null, () => {
+      this.stop();
+      onClose();
+    });
+    return true;
+  }
+
+  /**
+   * initialBalancesSaved ends the tutorial once the first initial balances
+   * are saved, with a last card that points at the ledger button.
+   */
+  public initialBalancesSaved(): void {
+    const settings = this.plugin.settings;
+    if (settings.tutorialFinished) {
+      return;
+    }
+    settings.tutorialFinished = true;
+    void this.plugin.saveData(settings);
     this.stop();
-    const doc = leaf.view.containerEl.doc;
-    const ledgerFile = this.plugin.settings.ledgerFile;
+    // Once the dashboard shows the new transaction.
+    window.setTimeout(() => {
+      if (this.running) {
+        return;
+      }
+      const doc = activeDocument;
+      this.run([ledgerReadyStep(doc, Platform.isMobile)], doc, null, () =>
+        this.stop(),
+      );
+    }, START_DELAY);
+  }
+
+  private cancelPending(): void {
+    if (this.pending !== null) {
+      this.pendingWin?.clearTimeout(this.pending);
+    }
+    this.pending = null;
+    this.pendingWin = null;
+  }
+
+  private ledgerTFile(): TFile | null {
+    const file = this.plugin.app.vault.getAbstractFileByPath(
+      this.plugin.settings.ledgerFile,
+    );
+    return file instanceof TFile ? file : null;
+  }
+
+  /**
+   * prepareLedger fills a blank ledger file with the example and tells
+   * whether the file is the example.
+   */
+  private async prepareLedger(): Promise<boolean> {
+    const file = this.ledgerTFile();
+    if (!file) {
+      return false;
+    }
+    const vault = this.plugin.app.vault;
+    const contents = await vault.read(file);
+    if (isBlankLedger(contents)) {
+      await vault.modify(
+        file,
+        exampleLedger(this.plugin.settings, window.moment()),
+      );
+      return true;
+    }
+    return isExampleLedger(contents);
+  }
+
+  private run(
+    steps: TourStep[],
+    doc: Document,
+    leaf: WorkspaceLeaf | null,
+    onEnd: (completed: boolean) => void,
+    tour = false,
+  ): void {
+    this.stop();
     this.leaf = leaf;
     this.root = doc.body.createDiv({ cls: 'ledger-tour' });
+    ReactDOM.render(
+      React.createElement(Tour, {
+        steps,
+        doc,
+        onEnd,
+        // Cards outside the dashboard tour stand on their own.
+        progress: tour,
+        skippable: tour,
+      }),
+      this.root,
+    );
+  }
+
+  private start(leaf: WorkspaceLeaf, isExample: boolean): void {
+    const settings = this.plugin.settings;
+    const ledgerFile = settings.ledgerFile;
     const steps = tutorialSteps({
       leaf,
       ledgerFile,
@@ -92,22 +246,95 @@ export class Tutorial {
       isRawLedger: () =>
         leaf.view instanceof MarkdownView &&
         leaf.view.file?.path === ledgerFile,
+      isExample,
+      prefixes: accountPrefixes(settings),
     });
-    ReactDOM.render(
-      React.createElement(Tour, { steps, doc, onEnd: this.end }),
-      this.root,
-    );
+    this.run(steps, leaf.view.containerEl.doc, leaf, this.endPartOne, true);
   }
 
-  // Finished or closed: the tour does not come back on its own.
-  private readonly end = (): void => {
+  // Finished or closed: part 1 does not come back on its own.
+  private readonly endPartOne = (): void => {
     this.stop();
     this.plugin.settings.tutorialIndex = TUTORIAL_DONE;
     void this.plugin.saveData(this.plugin.settings);
   };
 
+  /**
+   * startOwnLedger replaces the example: a copy goes to the trash (following
+   * the "Deleted files" setting), the file is emptied and part 1 counts as
+   * done. To paste a ledger, the file then opens as text.
+   */
+  private async startOwnLedger(
+    choice: OwnLedgerStart,
+    leaf: WorkspaceLeaf,
+  ): Promise<void> {
+    const file = this.ledgerTFile();
+    if (!file) {
+      return;
+    }
+    this.stop();
+    this.cancelPending();
+    // First, or the dashboard redrawing for the emptied file would fill it
+    // with the example again (part 1 not done, file blank).
+    const settings = this.plugin.settings;
+    settings.tutorialIndex = TUTORIAL_DONE;
+    settings.tutorialFinished = false;
+    await this.plugin.saveData(settings);
+
+    const { vault, fileManager } = this.plugin.app;
+    const copyPath = uniquePath(
+      file.parent?.path ?? '',
+      `${file.basename} (example).${file.extension}`,
+      (path) => vault.getAbstractFileByPath(path) !== null,
+    );
+    const copy = await vault.copy(file, copyPath);
+    await fileManager.trashFile(copy);
+    await vault.modify(file, '');
+    new Notice('The example ledger was moved to the trash.');
+
+    if (choice === 'paste' && leaf.view instanceof LedgerView) {
+      await leaf.view.showFileAsText();
+      this.startPaste(leaf);
+    }
+  }
+
+  /** startPaste guides pasting a ledger into the file shown as text. */
+  private startPaste(leaf: WorkspaceLeaf): void {
+    const ledgerFile = this.plugin.settings.ledgerFile;
+    const isRawLedger = (): boolean =>
+      leaf.view instanceof MarkdownView && leaf.view.file?.path === ledgerFile;
+    const steps = pasteSteps({
+      leaf,
+      mobile: Platform.isMobile,
+      isDashboard: () => leaf.view.getViewType() === LedgerViewType,
+      isRawLedger,
+      hasText: () =>
+        leaf.view instanceof MarkdownView &&
+        leaf.view.editor.getValue().trim() !== '',
+    });
+    window.setTimeout(() => {
+      this.run(steps, leaf.view.containerEl.doc, leaf, (completed) => {
+        this.stop();
+        if (completed) {
+          void this.finishIfPasted();
+        }
+      });
+    }, START_DELAY);
+  }
+
+  // Back on the dashboard with a pasted ledger: part 2 is not needed. With
+  // nothing pasted, the initial balances form still explains itself.
+  private async finishIfPasted(): Promise<void> {
+    const file = this.ledgerTFile();
+    if (!file || isBlankLedger(await this.plugin.app.vault.read(file))) {
+      return;
+    }
+    this.plugin.settings.tutorialFinished = true;
+    await this.plugin.saveData(this.plugin.settings);
+  }
+
   // The tour's leaf was closed, or shows something other than the ledger:
-  // drop the tour. It starts again the next time the dashboard opens.
+  // drop the tour. Part 1 starts again the next time the dashboard opens.
   private readonly stopIfLeafGone = (): void => {
     const leaf = this.leaf;
     if (!leaf) {

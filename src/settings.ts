@@ -1,5 +1,6 @@
 const defaultSettings: ISettings = {
   tutorialIndex: 0,
+  tutorialFinished: false,
 
   currencySymbol: '$',
   ledgerFile: 'transactions.ledger',
@@ -17,7 +18,15 @@ const defaultSettings: ISettings = {
 };
 
 export interface ISettings {
+  /** 0 until part 1 of the tutorial (the dashboard tour) was done, then -1. */
   tutorialIndex: number;
+
+  /**
+   * tutorialFinished is set once the tutorial is over for good: the initial
+   * balances were added (part 2), or a pasted ledger was opened on the
+   * dashboard. Until then the initial balances form explains itself.
+   */
+  tutorialFinished: boolean;
 
   currencySymbol: string;
   ledgerFile: string;

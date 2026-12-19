@@ -1,3 +1,5 @@
+import type { AccountPrefixes } from '../form-utils';
+import { InfoIcon } from './TimedNote';
 import { TourStep } from './Tour';
 import { WorkspaceLeaf } from 'obsidian';
 import React from 'react';
@@ -29,10 +31,39 @@ export interface TutorialEnv {
   isDashboard: () => boolean;
   /** Whether the leaf shows the ledger file as text. */
   isRawLedger: () => boolean;
+  /** Whether the ledger file is the example ledger. */
+  isExample: boolean;
+  /** The account prefixes set in the settings, for the examples. */
+  prefixes: AccountPrefixes;
 }
 
 const shown = (el: Element | null | undefined): el is HTMLElement =>
   !!el && el.isConnected && el.getClientRects().length > 0;
+
+/** A tip at the end of a card, in the style of the form's (i) notes. */
+const TourNote: React.FC = ({ children }) => (
+  <p className="ledger-tour-note">
+    <InfoIcon />
+    <span>{children}</span>
+  </p>
+);
+
+/**
+ * readingToggle finds the view's "book" button, which switches the ledger file
+ * shown as text back to the dashboard.
+ */
+const readingToggleIn = (view: HTMLElement): HTMLElement | null => {
+  const actions = Array.from(
+    view.querySelectorAll<HTMLElement>('.view-action'),
+  ).filter(shown);
+  return (
+    actions.find((a) => a.querySelector('svg.lucide-book-open')) ??
+    actions.find((a) =>
+      (a.getAttribute('aria-label') ?? '').startsWith('Current view: editing'),
+    ) ??
+    null
+  );
+};
 
 /**
  * tutorialSteps returns the dashboard tour: a look around the dashboard,
@@ -61,20 +92,7 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
     return shown(el) ? [el] : [];
   };
 
-  const readingToggle = (): HTMLElement | null => {
-    const actions = Array.from(
-      view().querySelectorAll<HTMLElement>('.view-action'),
-    ).filter(shown);
-    return (
-      actions.find((a) => a.querySelector('svg.lucide-book-open')) ??
-      actions.find((a) =>
-        (a.getAttribute('aria-label') ?? '').startsWith(
-          'Current view: editing',
-        ),
-      ) ??
-      null
-    );
-  };
+  const readingToggle = (): HTMLElement | null => readingToggleIn(view());
 
   const ribbonButtons = (): HTMLElement[] =>
     Array.from(
@@ -93,6 +111,49 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
 
   const click = env.mobile ? 'Tap' : 'Click';
   const fileName = env.ledgerFile.split('/').pop() ?? env.ledgerFile;
+  const { asset, expense } = env.prefixes;
+
+  // The last card: on the example, where to start one's own ledger.
+  const last: TourStep = env.isExample
+    ? {
+        id: 'explore',
+        title: 'Explore the example',
+        targets: () => inView('.ledger-example-banner .mod-cta'),
+        body: (
+          <>
+            <p>
+              This ledger contains example data. Add, edit or delete
+              transactions, or edit the file as text.
+            </p>
+            <p>
+              When you are ready, {click.toLowerCase()}{' '}
+              <b>Start your own ledger</b> to start from scratch or to paste an
+              existing ledger.
+            </p>
+          </>
+        ),
+      }
+    : {
+        id: 'done',
+        title: 'You are all set',
+        body: (
+          <>
+            <p>
+              To see this tour again, run <b>Pocket Ledger: Start tutorial</b>{' '}
+              from the command palette. Questions and suggestions are welcome in
+              the{' '}
+              <ExternalLink href="https://github.com/hartenbergerma/pocket-ledger/issues">
+                GitHub issues
+              </ExternalLink>
+              .
+            </p>
+            <TourNote>
+              A home screen shortcut to <code>obsidian://ledger</code> opens the
+              form directly.
+            </TourNote>
+          </>
+        ),
+      };
 
   return [
     {
@@ -100,9 +161,9 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       title: 'Welcome to Pocket Ledger',
       body: (
         <p>
-          This short tour shows you around the dashboard and walks you through
-          adding your first transaction. Everything is kept as plain text in
-          your ledger file, <code>{fileName}</code>.
+          This tour introduces the dashboard and shows how to add a transaction.
+          All data is kept as plain text in your ledger file,{' '}
+          <code>{fileName}</code>.
         </p>
       ),
       action: { label: 'Start the tour' },
@@ -123,7 +184,7 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       ) : (
         <p>
           Your accounts and their balances. Click an account to see its chart
-          and its transactions, or click several to compare them.
+          and its transactions, or select several to compare them.
         </p>
       ),
     },
@@ -149,8 +210,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       doneWhen: formOpen,
       body: (
         <p>
-          This button adds a transaction. {click} it now, and the tour shows you
-          what goes where.
+          This button adds a transaction. {click} it to open the form; the tour
+          then explains each field.
         </p>
       ),
       action: {
@@ -168,7 +229,7 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
         <p>
           Enter the amount. The button in front of it is the type: − for an
           expense, + for income, ⇄ for a transfer between your own accounts.{' '}
-          {click} it to change the type; it also follows the accounts you pick.
+          {click} it to change the type; it also follows the selected accounts.
         </p>
       ),
     },
@@ -179,8 +240,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       targets: inForm('.ledger-payee'),
       body: (
         <p>
-          Who you paid, or who paid you. Pick a payee you have used before and
-          the accounts are filled in from last time.
+          Who was paid, or who paid you. For a payee used before, the accounts
+          of its last transaction are filled in.
         </p>
       ),
     },
@@ -191,22 +252,30 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       targets: inForm('.ledger-accounts'),
       body: (
         <p>
-          From is where the money comes from, such as your bank account or
-          credit card. To is what it was for.
+          From is the account the money comes from, such as a bank account or a
+          credit card. To is the account it goes to, such as an expense
+          category.
         </p>
       ),
     },
     {
-      id: 'new-accounts',
-      title: 'New accounts',
+      id: 'account-names',
+      title: 'Account names',
       applies: formOpen,
       targets: inForm('.ledger-accounts'),
+      // The examples follow the account prefixes set in the settings.
       body: (
-        <p>
-          The suggestions are the accounts in your ledger file. To add a new
-          account, write it into the file on a line of its own, e.g.{' '}
-          <code>account Expenses:Pets</code>. The next steps show you where.
-        </p>
+        <>
+          <p>
+            An account name starts with its account prefix, followed by more
+            specific names, separated by colons: <code>{asset}:Checking</code>,{' '}
+            <code>{expense}:Food:Groceries</code>.
+          </p>
+          <p>
+            A new account must start with one of the four account prefixes set
+            in Pocket Ledger’s settings.
+          </p>
+        </>
       ),
     },
     {
@@ -216,8 +285,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       targets: inForm('.ledger-chips'),
       body: (
         <p>
-          Optional: a tag, a repeat (for rent or your salary), a memo, or a
-          receipt to attach.
+          Optional: a tag, a repeat schedule (for rent or a salary, for
+          example), a memo, or an attached receipt.
         </p>
       ),
     },
@@ -228,7 +297,7 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       targets: inForm('.ledger-form-actions'),
       body: (
         <p>
-          {click} Add to save the transaction to your ledger file, or Cancel to
+          {click} Add to save the transaction to the ledger file, or Cancel to
           close the form without saving.
         </p>
       ),
@@ -244,7 +313,7 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       doneWhen: env.isRawLedger,
       body: (
         <p>
-          Your ledger is a plain text file. {click} the pencil to open it as
+          The ledger is a plain text file. {click} the pencil to open it as
           text.
         </p>
       ),
@@ -320,25 +389,123 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
         );
       },
     },
+    last,
+  ];
+};
+
+export interface PasteEnv {
+  /** The leaf showing the ledger file as text. */
+  leaf: WorkspaceLeaf;
+  mobile: boolean;
+  isDashboard: () => boolean;
+  isRawLedger: () => boolean;
+  /** Whether the file shown as text holds anything yet. */
+  hasText: () => boolean;
+}
+
+/**
+ * pasteSteps guide the user who chose to paste a ledger they already have:
+ * paste it into the (emptied) file, then return to the dashboard. Neither
+ * card has a button: each moves on once its step is done.
+ */
+export const pasteSteps = (env: PasteEnv): TourStep[] => {
+  const view = (): HTMLElement => env.leaf.view.containerEl;
+  const editor = (): HTMLElement[] => {
+    const el = view().querySelector<HTMLElement>('.cm-content');
+    return shown(el) ? [el] : [];
+  };
+  const click = env.mobile ? 'Tap' : 'Click';
+  return [
     {
-      id: 'done',
-      title: 'You are all set',
+      id: 'paste',
+      title: 'Paste your ledger',
+      applies: env.isRawLedger,
+      targets: editor,
+      doneWhen: env.hasText,
+      body: <p>Paste the contents of your Ledger or hledger file here.</p>,
+      action: null,
+    },
+    {
+      id: 'paste-return',
+      title: 'Return to the dashboard',
+      applies: () => env.isRawLedger() || env.isDashboard(),
+      noBack: true,
+      targets: () => {
+        const toggle = readingToggleIn(view());
+        return toggle ? [toggle] : [];
+      },
+      doneWhen: env.isDashboard,
       body: (
-        <>
-          <p>
-            Tip: a home screen shortcut to <code>obsidian://ledger</code> opens
-            the form right away.
-          </p>
-          <p>
-            To see this tour again, run <b>Pocket Ledger: Start tutorial</b>{' '}
-            from the command palette. Questions or ideas? Visit the{' '}
-            <ExternalLink href="https://github.com/hartenbergerma/pocket-ledger/issues">
-              GitHub issues
-            </ExternalLink>
-            .
-          </p>
-        </>
+        <p>
+          Changes are saved automatically. {click} the book icon to return to
+          the dashboard.
+        </p>
       ),
+      action: null,
     },
   ];
+};
+
+/**
+ * initialBalancesStep explains the initial balances form, which opens for the
+ * first transaction of an empty ledger. It points at the To lines and Add
+ * account, and goes once Done (or the form) is closed.
+ */
+export const initialBalancesStep = (form: HTMLElement): TourStep => ({
+  id: 'initial-balances',
+  title: 'Add your accounts',
+  applies: () => shown(form),
+  targets: () => {
+    const to = form.querySelector<HTMLElement>('.ledger-accounts-to');
+    return shown(to) ? [to] : [];
+  },
+  body: (
+    <>
+      <p>
+        Under <b>To</b>, enter each account with its current balance. Use{' '}
+        <b>Add account</b> for every further account, and enter debts, such as a
+        credit card balance, as negative amounts.
+      </p>
+      <p>You can edit these balances at any time.</p>
+    </>
+  ),
+});
+
+/**
+ * ledgerReadyStep ends the tutorial once the initial balances are saved. It
+ * points at the dashboard's ledger button (or, without a dashboard, the
+ * sidebar's).
+ */
+export const ledgerReadyStep = (doc: Document, mobile: boolean): TourStep => {
+  const addButton = (): HTMLElement[] => {
+    const inDashboard = Array.from(
+      doc.querySelectorAll<HTMLElement>('.ledger-toolbar-add'),
+    ).find(shown);
+    const inRibbon = Array.from(
+      doc.querySelectorAll<HTMLElement>('.side-dock-ribbon-action'),
+    ).find(
+      (el) => shown(el) && el.getAttribute('aria-label') === ADD_RIBBON_LABEL,
+    );
+    const button = inDashboard ?? inRibbon;
+    return button ? [button] : [];
+  };
+  return {
+    id: 'ledger-ready',
+    title: 'Your ledger is ready',
+    targets: addButton,
+    body: (
+      <>
+        <p>
+          Your initial balances have been saved. {mobile ? 'Tap' : 'Click'} the
+          ledger button to add a transaction.
+        </p>
+        {mobile ? (
+          <TourNote>
+            A home screen shortcut to <code>obsidian://ledger</code> opens the
+            form directly.
+          </TourNote>
+        ) : null}
+      </>
+    ),
+  };
 };
