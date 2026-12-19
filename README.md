@@ -3,6 +3,8 @@
 Track your money in Obsidian, using the open [Ledger](https://www.ledger-cli.org) format in a plain text file you own. Pocket Ledger gives
 you a dashboard with interactive charts, a user-friendly way to add and edit transactions (including recurring ones), as well as features like adding tags and attachments to you transactions.
 
+No prior knowledge of ledger required, a setup guide will introduce all features.
+
 ![The Pocket Ledger desktop dashboard: accounts, net worth chart and transactions](resources/screenshots/dashboard.png)
 
 ![Pocket Ledger on a phone: the dashboard and the add transaction sheet](resources/screenshots/mobile.png)
@@ -69,32 +71,35 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
    [latest release](https://github.com/hartenbergerma/pocket-ledger/releases)
    into `.obsidian/plugins/pocket-ledger/` in your vault.
 2. In the plugin settings, set your currency symbol and the path of your ledger
-   file (default: `transactions.ledger`). If the file doesn't exist yet, Pocket Ledger creates it with a short example.
+   file (default: `transactions.ledger`). If the file doesn't exist yet, Pocket Ledger creates it with an example ledger.
 3. Open the dashboard with the chart icon in the ribbon, or open the ledger
-   file itself. When you open it for the first time a tutorial will be shown.
+   file itself. The first time, a tour shows you around the example. When you
+   are ready, **Start your own ledger** replaces it: start from scratch with
+   the current balances of your accounts, or paste a ledger you already have.
 
 ## Setting up your accounts
 
-Ledger accounts consist of category names separated by colons, from general to specific (like
-`Expenses:Food:Groceries`). Pocket Ledger supports five account types. Equity is
-only used for opening balances, so unlike the other four it has no prefix
-setting and its name doesn't matter. By default, the types use these top-level
-names:
+Ledger accounts consist of names separated by colons, from general to
+specific (like `Expenses:Food:Groceries`). The first part is the **account
+prefix**, which gives the account its **account type**. Pocket Ledger uses four
+account types, with these account prefixes by default:
 
-| Top level     | Description                                                 | Example                   |
-| ------------- | ----------------------------------------------------------- | ------------------------- |
-| `Assets`      | Bank accounts, cash and other property                      | `Assets:Checking`         |
-| `Liabilities` | Debts owed by you or to you, such as credit cards and loans | `Liabilities:Credit Card` |
-| `Income`      | Sources of income, such as salary                           | `Income:Salary`           |
-| `Expenses`    | Spending categories                                         | `Expenses:Food:Groceries` |
-| `Equity`      | Opening balances                                            | `Equity:Opening Balances` |
+| Account prefix | Description                                                 | Example                   |
+| -------------- | ----------------------------------------------------------- | ------------------------- |
+| `Assets`       | Bank accounts, cash and other property                      | `Assets:Checking`         |
+| `Liabilities`  | Debts owed by you or to you, such as credit cards and loans | `Liabilities:Credit Card` |
+| `Income`       | Sources of income, such as salary                           | `Income:Salary`           |
+| `Expenses`     | Spending categories                                         | `Expenses:Food:Groceries` |
 
-Want to use other names for your account types? Set the
-**account prefixes** in the settings to your top-level names, or declare the
-type of each top-level account in the ledger file using file with a `type:` tags (see [account types](https://hledger.org/hledger.html#account-types)):
+Want to use other names? Set the **account prefixes** in the settings, or
+declare the account types in the ledger file with a `type:` tag, e.g.
+`account Spending  ; type: X` (see
+[account types](https://hledger.org/hledger.html#account-types)). Declared
+types take precedence over the account prefixes, and subaccounts inherit them.
 
-Declared types take precedence over the prefixes, and subaccounts inherit
-them.
+A new account must start with one of the account prefixes, or have a declared
+type. Accounts already in the ledger file are always accepted, so a ledger you
+paste can be edited as it is.
 
 Your net worth is the sum of the balances of all your asset and liability
 accounts.
@@ -103,19 +108,9 @@ A transaction counts as income when it uses an `Income` account, as an expense
 when it uses an `Expenses` account, and as a transfer otherwise (e.g. paying
 off a credit card).
 
-
-To start, record what you have today in one transaction against an equity
-account:
-
-```ledger
-2026-01-01 Opening balances
-    Assets:Checking            $3200.00
-    Assets:Savings             $8500.00
-    Liabilities:Credit Card    $-420.00
-    Equity:Opening Balances
-```
-
-The last line has no amount, so it takes whatever balances the transaction.
+In an empty ledger, the first transaction records the initial balances of your
+accounts: adding a transaction opens the form for them. You can edit these
+balances at any time.
 
 An account shows up in the suggestions once a transaction uses it, or once you
 declare it (`account Expenses:Pets`).
@@ -136,8 +131,8 @@ Switching back to reading view returns to the dashboard.
 - **Currency symbol**: e.g. `$` or `€`.
 - **Ledger file**: the file Pocket Ledger reads, writes, and shows the dashboard for.
 - **Attachment folder**: where attached files are saved. If left empty this defaults to a `/ledger` folder in Obsidian's configured attachment folder.
-- **Account prefixes**: your top-level account names (default `Assets`,
-  `Expenses`, `Income`, `Liabilities`); see
+- **Account prefixes**: the first part of the account names of each account
+  type (default `Assets`, `Expenses`, `Income`, `Liabilities`); see
   [Setting up your accounts](#setting-up-your-accounts).
 - **Account name segments**: show account names in full, or only their last
   parts (`Groceries` instead of `Expenses:Food:Groceries`).
