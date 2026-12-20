@@ -1,4 +1,4 @@
-import { Error } from '../error';
+import { Error, errorPlace } from '../error';
 import { TransactionCache } from '../parser';
 import React from 'react';
 import styled from 'styled-components';
@@ -48,13 +48,14 @@ const ErrorDetail: React.FC<{
       </>
     );
 
+  const place = errorPlace(props.error);
   return (
     <ErrorDiv
       onClick={() => {
         setExpanded(!expanded);
       }}
     >
-      Parsing Error: {props.error.message}
+      Parsing error{place ? ` in ${place}` : ''}: {props.error.message}
       {expanded ? <ErrorDetailsDiv>{expandedDetails}</ErrorDetailsDiv> : null}
     </ErrorDiv>
   );
