@@ -63,10 +63,16 @@ export const TextSuggest: React.FC<
      * first row (e.g. `New payee "Amazon"`). It is highlighted, so Enter keeps
      * it, only if no suggestion starts with the typed text; otherwise the most
      * used of those is. With an empty field nothing is highlighted. Without
-     * it, the best match is highlighted and Enter picks it (used for
-     * accounts, which are nearly always existing).
+     * it, the best match is highlighted and Enter picks it.
      */
     newValueLabel?: string;
+    /**
+     * preferExisting highlights the new value only when no suggestion matches
+     * the typed text, not even fuzzily; otherwise the best match is, and in an
+     * empty field the most used (used for accounts, which are nearly always
+     * existing).
+     */
+    preferExisting?: boolean;
 
     /**
      * onSelectValue is called whenever the user commits a value to the field,
@@ -148,7 +154,7 @@ export const TextSuggest: React.FC<
 
   const selectedIndex =
     picked === null
-      ? defaultIndex(items, currentValue ?? '', freeText)
+      ? defaultIndex(items, currentValue ?? '', freeText, props.preferExisting)
       : Math.min(picked, Math.max(items.length - 1, 0));
 
   // Keep the local input value in sync when the field value is changed

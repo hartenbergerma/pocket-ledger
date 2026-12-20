@@ -537,7 +537,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
             A new account must start with one of the four account prefixes set
             in Pocket Ledger’s settings (currently: <code>{asset}</code>,{' '}
             <code>{liability}</code>, <code>{income}</code>,{' '}
-            <code>{expense}</code>).
+            <code>{expense}</code>). To add one, select <b>New account</b> in
+            the suggestions.
           </p>
         </>
       ),

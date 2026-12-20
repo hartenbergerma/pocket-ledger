@@ -1323,6 +1323,8 @@ export const EditTransaction: React.FC<{
                   initialBalances ? assetsAndLiabilities : allAccounts
                 }
                 usage={props.txCache.accountUsage}
+                newValueLabel="New account"
+                preferExisting
                 inputRef={(el: HTMLInputElement | null) => {
                   if (el) {
                     lineInputs.current.set(line.id, el);

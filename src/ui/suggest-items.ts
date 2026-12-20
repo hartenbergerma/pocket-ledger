@@ -112,14 +112,23 @@ export const withTypedValue = (
  * existing value named by the text, else the first suggestion that starts
  * with the text (the most used, as the list is ranked), and only if none does
  * the new value.
+ *
+ * With `preferExisting` (accounts, which are nearly always existing ones) the
+ * new value is highlighted only when nothing matches the text, not even
+ * fuzzily; otherwise the best match is, and in an empty field the most used.
  */
 export const defaultIndex = (
   items: SuggestItem[],
   query: string,
   freeText: boolean,
+  preferExisting = false,
 ): number => {
   if (!freeText) {
     return 0;
+  }
+  if (preferExisting) {
+    const best = items.findIndex((i) => !i.isNew);
+    return best >= 0 ? best : 0;
   }
   if (normalizeName(query) === '') {
     return -1;
