@@ -8,6 +8,7 @@ import { accountPrefixes } from './form-utils';
 import { LedgerView, LedgerViewType } from './ledgerview';
 import type LedgerPlugin from './main';
 import { StartOwnLedgerModal } from './modals';
+import { untypedAccounts } from './transaction-utils';
 import { Tour, TourStep } from './ui/Tour';
 import {
   initialBalancesStep,
@@ -25,6 +26,9 @@ export const TUTORIAL_DONE = -1;
 /** How long the dashboard gets to draw before a tour starts, in ms. */
 const START_DELAY = 400;
 
+/** How often a tour about to start checks whether a window has closed, in ms. */
+const WINDOW_CHECK = 500;
+
 /** The two ways to start one's own ledger from the example. */
 export type OwnLedgerStart = 'scratch' | 'paste';
 
@@ -37,10 +41,10 @@ export type OwnLedgerStart = 'scratch' | 'paste';
  * Part 1 is the dashboard tour (see ui/tutorialSteps.tsx), shown the first
  * time the dashboard opens, on the example ledger if the file is blank. On the
  * example it ends at "Start your own ledger", which empties the file: the user
- * then starts from scratch or pastes a ledger they already have. Part 2 is the
- * first transaction of an empty ledger, its initial balances: a card explains
- * the form, and a last card follows once they are saved. Pasting a ledger
- * makes part 2 unnecessary.
+ * then starts from scratch or pastes a ledger they already have. Part 2 comes
+ * with the initial balances, the first transaction of an empty ledger, every
+ * time, whether part 1 was done or not: a card explains the form, and a last
+ * card follows once they are saved.
  */
 export class Tutorial {
   private readonly plugin: LedgerPlugin;
@@ -52,6 +56,9 @@ export class Tutorial {
   private pendingWin: Window | null = null;
   // Set while a blank ledger file is being filled with the example.
   private preparing = false;
+  // The tour was asked for (the command) while accounts had no type: it
+  // starts once they all have one.
+  private requested = false;
 
   constructor(plugin: LedgerPlugin) {
     this.plugin = plugin;
@@ -67,14 +74,17 @@ export class Tutorial {
 
   /**
    * maybeStart starts part 1 in `leaf` the first time the dashboard is shown,
-   * until the user has finished or closed it once.
+   * until the user has finished or closed it once, or when it was asked for
+   * while accounts had no type. While accounts have no type the dashboard
+   * shows only what to do about them, so the tour waits.
    */
   public maybeStart(leaf: WorkspaceLeaf): void {
     if (
       this.running ||
       this.pending !== null ||
       this.preparing ||
-      this.plugin.settings.tutorialIndex === TUTORIAL_DONE
+      this.hasUntypedAccounts() ||
+      (!this.requested && this.plugin.settings.tutorialIndex === TUTORIAL_DONE)
     ) {
       return;
     }
@@ -82,28 +92,43 @@ export class Tutorial {
   }
 
   /**
-   * startSoon starts part 1 in `leaf` once the dashboard has drawn. A blank
-   * ledger file is filled with the example first, for the tour to show.
+   * startSoon starts part 1 in `leaf` once the dashboard has drawn, and not
+   * behind a window such as the settings. A blank ledger file is filled with
+   * the example first, for the tour to show. While accounts have no type, it
+   * starts later instead (see maybeStart).
    */
   public startSoon(leaf: WorkspaceLeaf): void {
+    if (this.hasUntypedAccounts()) {
+      this.requested = true;
+      return;
+    }
     const win = leaf.view.containerEl.win;
     this.cancelPending();
     this.preparing = true;
     this.prepareLedger()
       .then((isExample) => {
         this.preparing = false;
-        this.pendingWin = win;
-        this.pending = win.setTimeout(() => {
+        const attempt = (): void => {
           this.pending = null;
           this.pendingWin = null;
-          // Only in a dashboard the user can see (not a background tab).
+          if (win.document.body.querySelector('.modal-container')) {
+            this.pendingWin = win;
+            this.pending = win.setTimeout(attempt, WINDOW_CHECK);
+            return;
+          }
+          // Only in a dashboard the user can see (not a background tab) that
+          // shows the dashboard itself.
           if (
             leaf.view.getViewType() === LedgerViewType &&
-            leaf.view.containerEl.isShown()
+            leaf.view.containerEl.isShown() &&
+            !this.hasUntypedAccounts()
           ) {
+            this.requested = false;
             this.start(leaf, isExample);
           }
-        }, START_DELAY);
+        };
+        this.pendingWin = win;
+        this.pending = win.setTimeout(attempt, START_DELAY);
       })
       .catch((e) => {
         this.preparing = false;
@@ -135,34 +160,37 @@ export class Tutorial {
 
   /**
    * explainInitialBalances shows the card that explains the initial balances
-   * form `form`, unless the tutorial is over. onClose runs once the card is
+   * form `form`, unless a tour is going on. onClose runs once the card is
    * closed. Returns whether the card is shown.
    */
   public explainInitialBalances(
     form: HTMLElement,
     onClose: () => void,
   ): boolean {
-    if (this.plugin.settings.tutorialFinished || this.running) {
+    if (this.running) {
       return false;
     }
-    this.run([initialBalancesStep(form)], form.ownerDocument, null, () => {
-      this.stop();
-      onClose();
-    });
+    this.run(
+      [initialBalancesStep(form, Platform.isMobile)],
+      form.ownerDocument,
+      null,
+      () => {
+        this.stop();
+        onClose();
+      },
+    );
     return true;
   }
 
   /**
-   * initialBalancesSaved ends the tutorial once the first initial balances
-   * are saved, with a last card that points at the ledger button.
+   * initialBalancesSaved shows the last card of part 2 once the initial
+   * balances are saved: it points at the ledger button. A tour going on
+   * (part 1, which may open the form) is left alone.
    */
   public initialBalancesSaved(): void {
-    const settings = this.plugin.settings;
-    if (settings.tutorialFinished) {
+    if (this.leaf !== null) {
       return;
     }
-    settings.tutorialFinished = true;
-    void this.plugin.saveData(settings);
     this.stop();
     // Once the dashboard shows the new transaction.
     window.setTimeout(() => {
@@ -174,6 +202,11 @@ export class Tutorial {
         this.stop(),
       );
     }, START_DELAY);
+  }
+
+  private hasUntypedAccounts(): boolean {
+    const txCache = this.plugin.txCache;
+    return !!txCache && untypedAccounts(txCache).length > 0;
   }
 
   private cancelPending(): void {
@@ -248,6 +281,7 @@ export class Tutorial {
         leaf.view.file?.path === ledgerFile,
       isExample,
       prefixes: accountPrefixes(settings),
+      currencySymbol: settings.currencySymbol,
     });
     this.run(steps, leaf.view.containerEl.doc, leaf, this.endPartOne, true);
   }
@@ -278,7 +312,6 @@ export class Tutorial {
     // with the example again (part 1 not done, file blank).
     const settings = this.plugin.settings;
     settings.tutorialIndex = TUTORIAL_DONE;
-    settings.tutorialFinished = false;
     await this.plugin.saveData(settings);
 
     const { vault, fileManager } = this.plugin.app;
@@ -313,24 +346,8 @@ export class Tutorial {
         leaf.view.editor.getValue().trim() !== '',
     });
     window.setTimeout(() => {
-      this.run(steps, leaf.view.containerEl.doc, leaf, (completed) => {
-        this.stop();
-        if (completed) {
-          void this.finishIfPasted();
-        }
-      });
+      this.run(steps, leaf.view.containerEl.doc, leaf, () => this.stop());
     }, START_DELAY);
-  }
-
-  // Back on the dashboard with a pasted ledger: part 2 is not needed. With
-  // nothing pasted, the initial balances form still explains itself.
-  private async finishIfPasted(): Promise<void> {
-    const file = this.ledgerTFile();
-    if (!file || isBlankLedger(await this.plugin.app.vault.read(file))) {
-      return;
-    }
-    this.plugin.settings.tutorialFinished = true;
-    await this.plugin.saveData(this.plugin.settings);
   }
 
   // The tour's leaf was closed, or shows something other than the ledger:

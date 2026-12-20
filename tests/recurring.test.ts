@@ -418,7 +418,7 @@ describe('monthly averaging', () => {
       ],
     };
     const accountType = parse(
-      'account Ausgaben ; type: X',
+      'account Ausgaben ; type: X\naccount Vermögen ; type: A',
       settingsWithDefaults({}),
     ).accountType;
     expect(averageMonthlyRecurringTotals([rent], accountType)).toEqual({

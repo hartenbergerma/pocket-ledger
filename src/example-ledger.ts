@@ -63,6 +63,7 @@ export const exampleLedger = (settings: ISettings, today: Moment): string => {
 ${daysAgo(28)} ${INITIAL_BALANCES_PAYEE}
     ${assets}:Checking    ${$}2450.00
     ${assets}:Savings    ${$}8500.00
+    ${assets}:Cash    ${$}60.00
     ${liabilities}:Credit Card    ${$}-180.00
     ${OPENING_BALANCES_ACCOUNT}
 

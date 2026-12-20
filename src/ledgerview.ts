@@ -179,6 +179,8 @@ export class LedgerView extends TextFileView {
           updater: this.updateInterface,
           registerLeaveGuard: this.setLeaveGuard,
           onStartOwnLedger: () => void this.startOwnLedger(),
+          onEditAsText: () => void this.showFileAsText(),
+          onOpenSettings: () => this.plugin.openSettings(),
         }),
         this.contentEl,
       );

@@ -4,6 +4,7 @@ import {
   Commentline,
   EnhancedExpenseLine,
   EnhancedTransaction,
+  TransactionCache,
 } from './parser';
 import type { Moment } from 'moment';
 
@@ -61,34 +62,119 @@ export const formatTransaction = (
   return `\n${tx.value.date} ${tx.value.payee}${txComment}\n${joinedLines}`;
 };
 
+/** A posting reduced to what its type and total need: the full account name and the signed amount. */
+export interface Posting {
+  account: string;
+  amount: number;
+}
+
 /**
- * getTotal returns the total value of the transaction. It assumes that all
- * lines use the same currency. In a transaction, any 1 line may be left empty
- * and can be inferred from the remainder. If muliple lines are empty, it will
- * return a 0 value.
+ * What a transaction does with the user's money: its type and its total, as
+ * the form and the lists show them (see formatTotal).
+ */
+export interface MoneyFlow {
+  kind: TransactionKind;
+  /**
+   * expense: how much the user's own accounts lose together (negative);
+   * income: how much they gain (positive); transfer between own accounts:
+   * the amount moved (positive); initial balances: what the own accounts
+   * hold together (negative when they owe more than they hold).
+   */
+  total: number;
+}
+
+/**
+ * moneyFlow works out a transaction's type and total from the direction its
+ * money takes: how much the user's own accounts (assets and liabilities)
+ * change together. Money that leaves them makes an expense, money that
+ * arrives in them income, and money that only moves between them a transfer
+ * of the amount moved. So a refund (money back from an expense account) is
+ * income, and a dinner paid with 55, of which a friend owes 25, is an expense
+ * of 30. Initial balances (with an equity account) are a transfer of what the
+ * own accounts hold together. accountType (see TransactionCache.accountType)
+ * gives each account's type: its declared type, else the one its prefix
+ * gives. The dashboard and the form only run once every account has a type
+ * (see untypedAccounts).
+ */
+export const moneyFlow = (
+  postings: Posting[],
+  accountType: AccountTypeLookup,
+): MoneyFlow => {
+  const types = postings.map((p) => accountType(p.account));
+  const own = roundCents(
+    postings.reduce(
+      (sum, p, i) =>
+        types[i] === 'asset' || types[i] === 'liability' ? sum + p.amount : sum,
+      0,
+    ),
+  );
+  if (types.includes('equity')) {
+    return { kind: 'transfer', total: own };
+  }
+  if (own < 0) {
+    return { kind: 'expense', total: own };
+  }
+  if (own > 0) {
+    return { kind: 'income', total: own };
+  }
+  const moved = roundCents(
+    postings.reduce((sum, p) => (p.amount > 0 ? sum + p.amount : sum), 0),
+  );
+  return { kind: 'transfer', total: moved };
+};
+
+/**
+ * untypedAccounts lists the ledger's accounts that have no account type
+ * (neither a declaration nor an account prefix gives one), the most used
+ * first. While there are any, the dashboard shows only what to do about them
+ * and no transactions can be added.
+ */
+export const untypedAccounts = (txCache: TransactionCache): string[] =>
+  txCache.accounts
+    .filter((account) => txCache.accountType(account) === 'unknown')
+    .sort(
+      (a, b) =>
+        (txCache.accountUsage.get(b) ?? 0) - (txCache.accountUsage.get(a) ?? 0),
+    );
+
+/**
+ * formatTotal writes a total as the form and the lists show it: − for money
+ * that leaves the user's own accounts, + for income, no sign for a transfer.
+ * The color comes from the type.
+ */
+export const formatTotal = (flow: MoneyFlow, currency: string): string => {
+  const sign = flow.total < 0 ? '−' : flow.kind === 'income' ? '+' : '';
+  return `${sign}${currency}${Math.abs(flow.total).toFixed(2)}`;
+};
+
+const postingsOf = (tx: EnhancedTransaction): Posting[] =>
+  tx.value.expenselines
+    .filter((line): line is EnhancedExpenseLine => 'account' in line)
+    .map((line) => ({ account: line.dealiasedAccount, amount: line.amount }));
+
+/**
+ * transactionFlow is the type and total of a transaction (see moneyFlow).
+ * The parser has filled in the amount a line left empty.
+ */
+export const transactionFlow = (
+  tx: EnhancedTransaction,
+  accountType: AccountTypeLookup,
+): MoneyFlow => moneyFlow(postingsOf(tx), accountType);
+
+/**
+ * getTotal returns the transaction's total as the form shows it (see
+ * moneyFlow and formatTotal), with its currency. It assumes that all lines
+ * use the same currency.
  */
 export const getTotal = (
   tx: EnhancedTransaction,
   defaultCurrency: string,
-): string => {
-  const currency = getCurrency(tx, defaultCurrency);
-  const total = getTotalAsNum(tx);
-  return currency + total.toFixed(2);
-};
-
-export const getTotalAsNum = (tx: EnhancedTransaction): number => {
-  // The total of an EnhancedTransaction is -1 * the last line that is not a comment
-  for (let i = tx.value.expenselines.length - 1; i >= 0; i--) {
-    const line = tx.value.expenselines[i];
-    if ('amount' in line) {
-      // This is the last line which is not a comment-only line
-      return roundCents(-1 * line.amount);
-    }
-  }
-
-  // If we got here then there are no expenselines with an amount, which would not happen because of validation in the parser.
-  return 0;
-};
+  accountType: AccountTypeLookup,
+): string =>
+  formatTotal(
+    transactionFlow(tx, accountType),
+    getCurrency(tx, defaultCurrency),
+  );
 
 /**
  * getCurrency attempts to return the currency symbol used in this transaction.
@@ -197,41 +283,13 @@ export const shortenAccountName = (
 export type TransactionKind = 'income' | 'expense' | 'transfer';
 
 /**
- * getTransactionKind classifies a transaction by the accounts it touches:
- * anything involving an income account is income, otherwise anything involving
- * an expense account is an expense, and the rest (e.g. asset to liability) are
- * transfers. accountType (see TransactionCache.accountType) gives the type of
- * each account: its declared type, else the one its prefix gives.
+ * getTransactionKind is the type of a transaction: expense, income or
+ * transfer, by the direction its money takes (see moneyFlow).
  */
 export const getTransactionKind = (
   tx: EnhancedTransaction,
   accountType: AccountTypeLookup,
-): TransactionKind => {
-  const accounts = tx.value.expenselines
-    .filter((line): line is EnhancedExpenseLine => 'account' in line)
-    .flatMap((line) => [line.account, line.dealiasedAccount]);
-  return kindFromAccounts(accounts, accountType);
-};
-
-/**
- * kindFromAccounts classifies a set of account names the same way
- * getTransactionKind classifies a transaction: any income account makes it
- * income, otherwise any expense account makes it an expense, otherwise it is a
- * transfer between the user's own accounts.
- */
-export const kindFromAccounts = (
-  accounts: string[],
-  accountType: AccountTypeLookup,
-): TransactionKind => {
-  const types = accounts.map(accountType);
-  if (types.includes('income')) {
-    return 'income';
-  }
-  if (types.includes('expense')) {
-    return 'expense';
-  }
-  return 'transfer';
-};
+): TransactionKind => transactionFlow(tx, accountType).kind;
 
 /**
  * isFutureTransaction returns true when the transaction is dated after today.
@@ -445,37 +503,23 @@ export const filterByTag =
     getTransactionTags(tx).includes(tag);
 
 /**
- * getAccountsForPayee returns the (dealiased) account names used in the most
+ * getPostingsForPayee returns the (dealiased) accounts and amounts of the most
  * recent transaction with the provided payee, in the order they appear in the
  * transaction. Comment-only lines are ignored. The most recent transaction is
  * the one with the latest date, with ties broken by file order (later wins).
  *
- * This is used to pre-fill the account fields when a known payee is entered.
- * It returns all accounts from the transaction so it works correctly even when
- * a payee was previously used in a transaction with more than two accounts.
- * If the payee has not been used before, an empty array is returned.
- *
- * When `kind` is given, only transactions of that kind (expense, income or
- * transfer, see getTransactionKind) are considered, so the accounts come out
- * the right way round for the type chosen in the form. A payee used only with
- * another kind then gives an empty array.
+ * This is used to pre-fill the account lines when a known payee is entered:
+ * the sign of an amount says whether its line was outgoing or incoming. All
+ * accounts are returned, so a payee used with more than two accounts gets
+ * all of them again. If the payee has not been used before, an empty array is
+ * returned.
  */
-export const getAccountsForPayee = (
+export const getPostingsForPayee = (
   txs: EnhancedTransaction[],
   payee: string,
-  kind?: {
-    kind: TransactionKind;
-    accountType: AccountTypeLookup;
-  },
-): string[] => {
+): Posting[] => {
   const match = txs.reduce<EnhancedTransaction | undefined>((latest, tx) => {
     if (tx.value.payee !== payee) {
-      return latest;
-    }
-    if (
-      kind &&
-      getTransactionKind(tx, kind.accountType) !== kind.kind
-    ) {
       return latest;
     }
     if (
@@ -489,13 +533,7 @@ export const getAccountsForPayee = (
     return latest;
   }, undefined);
 
-  if (!match) {
-    return [];
-  }
-
-  return match.value.expenselines
-    .filter((line): line is EnhancedExpenseLine => 'account' in line)
-    .map((line) => line.dealiasedAccount);
+  return match ? postingsOf(match) : [];
 };
 
 /**

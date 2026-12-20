@@ -335,6 +335,7 @@ export class LedgerModifier {
     const total = getTotal(
       materializeTransaction(rt, dueDate),
       this.plugin.settings.currencySymbol,
+      this.plugin.txCache.accountType,
     );
     new RecurringAcceptModal(
       this.plugin.app,

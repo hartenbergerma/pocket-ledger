@@ -192,7 +192,7 @@ const txParts = (
     ),
     total: (
       <span className="ledger-card-total" data-measure="total">
-        {getTotal(tx, currencySymbol)}
+        {getTotal(tx, currencySymbol, accountType)}
       </span>
     ),
   };
@@ -332,8 +332,8 @@ export const TransactionList: React.FC<{
         {newCard}
         <p>
           {props.search.trim() !== ''
-            ? 'No transactions match the search.'
-            : 'No transactions for the selected time period.'}
+            ? 'No matching transactions in the selected time period.'
+            : 'No transactions in the selected time period.'}
         </p>
       </TxListStyle>
     );

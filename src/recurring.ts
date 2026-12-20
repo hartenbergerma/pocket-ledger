@@ -17,10 +17,9 @@ import {
   formatExpenseLines,
   getMemoFromComment,
   getTagsFromComment,
-  getTotalAsNum,
-  kindFromAccounts,
   recurringInstanceId as instanceScheduleId,
   recurringTagFor,
+  transactionFlow,
 } from './transaction-utils';
 import type { Moment } from 'moment';
 
@@ -375,24 +374,6 @@ export const monthlyOccurrenceRate = (rt: RecurringTransaction): number =>
     ? WEEKS_PER_MONTH / rt.intervalCount
     : 1 / rt.intervalCount;
 
-/**
- * recurringTransactionKind classifies a recurring transaction as income or an
- * expense by the type of its accounts (see TransactionCache.accountType). A
- * transaction that posts to an income account is treated as income; one that
- * posts to an expense account is treated as an expense. Anything else (e.g. a
- * transfer between asset accounts) is 'other' and excluded from the averages.
- */
-export const recurringTransactionKind = (
-  rt: RecurringTransaction,
-  accountType: AccountTypeLookup,
-): 'income' | 'expense' | 'other' => {
-  const accounts = rt.expenselines
-    .filter((line): line is EnhancedExpenseLine => 'account' in line)
-    .map((line) => line.dealiasedAccount);
-  const kind = kindFromAccounts(accounts, accountType);
-  return kind === 'transfer' ? 'other' : kind;
-};
-
 export interface MonthlyRecurringTotals {
   /** Average monthly total of the recurring expenses. */
   expenses: number;
@@ -402,11 +383,11 @@ export interface MonthlyRecurringTotals {
 
 /**
  * averageMonthlyRecurringTotals returns the average monthly expense and income
- * totals across all provided recurring transactions. Each transaction's amount
+ * totals across all provided recurring transactions. Each transaction's total
  * is weighted by how often it occurs per month (see monthlyOccurrenceRate) and
- * bucketed into expenses or income by its account type (see
- * recurringTransactionKind). Schedules whose end date has already passed are
- * excluded.
+ * bucketed into expenses or income by the direction its money takes (see
+ * moneyFlow); transfers are left out. Schedules whose end date has already
+ * passed are excluded.
  */
 export const averageMonthlyRecurringTotals = (
   rts: RecurringTransaction[],
@@ -417,15 +398,18 @@ export const averageMonthlyRecurringTotals = (
       if (rt.endDate && rt.nextDate > rt.endDate) {
         return totals;
       }
-      const kind = recurringTransactionKind(rt, accountType);
-      if (kind === 'other') {
-        return totals;
+      const { kind, total } = transactionFlow(
+        materializeTransaction(rt, rt.nextDate),
+        accountType,
+      );
+      const monthly = monthlyOccurrenceRate(rt) * Math.abs(total);
+      if (kind === 'income') {
+        return { ...totals, income: totals.income + monthly };
       }
-      const amount = getTotalAsNum(materializeTransaction(rt, rt.nextDate));
-      const monthly = monthlyOccurrenceRate(rt) * amount;
-      return kind === 'income'
-        ? { ...totals, income: totals.income + monthly }
-        : { ...totals, expenses: totals.expenses + monthly };
+      if (kind === 'expense') {
+        return { ...totals, expenses: totals.expenses + monthly };
+      }
+      return totals;
     },
     { expenses: 0, income: 0 },
   );

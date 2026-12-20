@@ -1,6 +1,10 @@
 import {
   Area,
+  CardPosition,
+  GAP,
   intersects,
+  MARGIN,
+  mergeRects,
   placeCard,
   Rect,
   roundedRectPath,
@@ -9,7 +13,7 @@ import {
   stepAfter,
   unionRect,
 } from './tour-engine';
-import { scrollParent, visibleBounds } from './viewport';
+import { scrollParent, TOUR_CARD_MOVED, visibleBounds } from './viewport';
 import { setIcon } from 'obsidian';
 import React from 'react';
 
@@ -24,23 +28,41 @@ export interface TourStep {
   body: React.ReactNode | (() => React.ReactNode);
   /** The elements to highlight. None (or none on screen): no highlight. */
   targets?: () => HTMLElement[];
+  /**
+   * What the user can use during the step (default: the targets). The rest
+   * of the page is blocked: clicks, taps, the focus, and the keys that would
+   * cancel or save a form.
+   */
+  usable?: () => HTMLElement[];
   /** Whether the step applies right now; the tour skips it when it does not. */
   applies?: () => boolean;
-  /** Once this holds, the tour moves on by itself. */
+  /**
+   * Once this holds, the tour moves on by itself. After Back into the step,
+   * only once it has stopped holding and holds again.
+   */
   doneWhen?: () => boolean;
+  /** Runs when Back returns to this step, e.g. to undo what was done in it. */
+  onBackInto?: () => void;
   /**
    * The main button. Defaults to "Next" (or "Done" on the last step); `run`
    * does something instead of moving on (the step's doneWhen then moves on).
    * null: no button, `hint` says what to do instead.
    */
   action?: { label: string; run?: () => void } | null;
-  hint?: string;
+  hint?: React.ReactNode;
   /** Hide the Back button (e.g. where going back would bounce forward again). */
   noBack?: boolean;
   /** Left out of the step count (steps that only sometimes apply). */
   uncounted?: boolean;
   /** Where the card goes first if it fits (default: below the target). */
   prefer?: 'below' | 'above' | 'right' | 'left';
+  /**
+   * On phones, once the user types in a field (the keyboard leaves little
+   * room), the card turns into a slim bar at the top of the screen that
+   * shows only this, e.g. what to enter in that field. A tap on the bar
+   * shows the whole card again.
+   */
+  whileTyping?: React.ReactNode | (() => React.ReactNode);
 }
 
 /** How often the tour looks at the page, in ms. */
@@ -52,6 +74,8 @@ const LOOKS_UNTIL_SETTLED = 3;
 /** The highlight sits this far outside the highlighted element. */
 const RING_PADDING = 4;
 const RING_RADIUS = 8;
+/** Highlights this close together become one. */
+const RING_MERGE_GAP = 8;
 /** The card's width on larger screens; on phones it spans the screen. */
 const CARD_WIDTH = 340;
 
@@ -67,22 +91,45 @@ const isShown = (el: HTMLElement): boolean => {
   return r.width > 0 && r.height > 0;
 };
 
-/**
- * typingField returns the text field the user is typing in, if it is inside
- * one of `targets`.
- */
-const typingField = (
-  doc: Document,
-  targets: HTMLElement[],
-): HTMLElement | null => {
+/** The slim bar's hint that a tap shows the whole card. */
+const ExpandIcon = (): JSX.Element => (
+  <svg
+    className="ledger-tour-expand"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
+const TEXT_FIELD = 'input, textarea, [contenteditable="true"]';
+
+/** typingField returns the text field the user is typing in, if any. */
+const typingField = (doc: Document): HTMLElement | null => {
   const active = doc.activeElement;
   if (
     !active?.instanceOf(HTMLElement) ||
-    !active.matches('input, textarea, [contenteditable="true"]')
+    !active.matches(TEXT_FIELD) ||
+    active.closest('.ledger-tour')
   ) {
     return null;
   }
-  return targets.some((t) => t.contains(active)) ? active : null;
+  return active;
+};
+
+/** blurTextField leaves the text field being typed in, if any. */
+const blurTextField = (doc: Document): void => {
+  const active = doc.activeElement;
+  if (active?.instanceOf(HTMLElement) && active.matches(TEXT_FIELD)) {
+    active.blur();
+  }
 };
 
 const toRect = (r: DOMRect): Rect => ({
@@ -115,11 +162,57 @@ const visibleArea = (doc: Document, win: Window): Area => {
   };
 };
 
+const inTour = (el: Element): boolean => !!el.closest('.ledger-tour');
+
+/** The windows (Obsidian's modals) open in `doc`. */
+const openWindows = (doc: Document): Set<Element> =>
+  new Set(Array.from(doc.querySelectorAll('.modal-container')));
+
+/**
+ * isReachable tells whether the user can get at `el` while the tour blocks
+ * the page: it is part of the tour or of what is `usable`, or nothing of the
+ * tour covers it (it is in a menu or a list that opens above the tour).
+ */
+const isReachable = (
+  el: Element,
+  usable: HTMLElement[],
+  doc: Document,
+  win: Window,
+): boolean => {
+  if (inTour(el) || usable.some((u) => u.contains(el))) {
+    return true;
+  }
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight) {
+    return false;
+  }
+  const hit = doc.elementFromPoint(x, y);
+  return !!hit && !inTour(hit);
+};
+
+/** The element itself or its nearest ancestor that scrolls vertically. */
+const scroller = (el: Element): HTMLElement | null => {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (
+      node.instanceOf(HTMLElement) &&
+      /(auto|scroll)/.test(getComputedStyle(node).overflowY) &&
+      node.scrollHeight > node.clientHeight
+    ) {
+      return node;
+    }
+  }
+  return null;
+};
+
 /**
  * Tour shows the steps one at a time: a card with the step's text, a ring
- * around what it is about, and the rest of the page dimmed. The page stays
- * usable underneath (the backdrop lets clicks through), so a step can ask
- * the user to try something and move on once they have.
+ * around what it is about, and the rest of the page dimmed. Only what the
+ * step lets the user use (see TourStep.usable) takes clicks, taps and the
+ * focus, so a step can ask the user to try something and move on once they
+ * have, without the rest of the page getting in the way. Menus and
+ * suggestion lists open above the tour and stay usable.
  */
 export const Tour: React.FC<{
   steps: TourStep[];
@@ -145,6 +238,9 @@ export const Tour: React.FC<{
   // Re-render whenever the page moved under the tour.
   const [, setLayoutVersion] = React.useState(0);
   const direction = React.useRef<1 | -1>(1);
+  // Whether the step was entered with Back and its doneWhen has held ever
+  // since: it must not move on again right away.
+  const cameBack = React.useRef(false);
   const misses = React.useRef(0);
   const layoutKey = React.useRef('');
   // How many looks in a row found the page unchanged.
@@ -155,6 +251,18 @@ export const Tour: React.FC<{
   const closeRef = React.useRef<HTMLButtonElement | null>(null);
   // The card's height at its current width; null until it was measured.
   const [cardHeight, setCardHeight] = React.useState<number | null>(null);
+  // Whether the card is the slim bar with the step's whileTyping.
+  const [short, setShort] = React.useState(false);
+  const shortNow = React.useRef(false);
+  // Whether the page is blocked (it is while it is dimmed), and what stays
+  // usable, for the guards below.
+  const blocking = React.useRef(false);
+  const usableNow = React.useRef<() => HTMLElement[]>(() => []);
+  // The windows (modals) that were open when the step began. One that opens
+  // later came from what the user did in the step (e.g. "Discard changes?"
+  // after Cancel): it stays usable, and the card makes way for it.
+  const windowsAtStart = React.useRef<Set<Element>>(openWindows(doc));
+  const windowOpen = React.useRef(false);
 
   const step = steps[index];
 
@@ -169,9 +277,15 @@ export const Tour: React.FC<{
         }
         return;
       }
+      cameBack.current = dir === -1;
+      if (dir === -1) {
+        steps[next].onBackInto?.();
+      }
+      setShort(false);
+      windowsAtStart.current = openWindows(doc);
       setIndex(next);
     },
-    [steps, index, onEnd],
+    [steps, index, onEnd, doc],
   );
 
   const targets = (step.targets?.() ?? []).filter(isShown);
@@ -180,8 +294,131 @@ export const Tour: React.FC<{
   // A step whose target is somewhere else (another tab, scrolled away) shows
   // only its card, without dimming the page.
   const wantsTarget = step.targets !== undefined;
-  const onScreen = rects.filter((r) => intersects(r, area));
+  // Elements side by side get one ring rather than two crossing ones.
+  const onScreen = mergeRects(
+    rects.filter((r) => intersects(r, area)),
+    RING_MERGE_GAP,
+  );
   const dim = !wantsTarget || onScreen.length > 0;
+  const newWindows = (): HTMLElement[] =>
+    Array.from(openWindows(doc))
+      .filter((w) => !windowsAtStart.current.has(w))
+      .map((w) => w.querySelector<HTMLElement>('.modal'))
+      .filter((m): m is HTMLElement => m !== null && isShown(m));
+  // While such a window is open, only it can be used, and the tour shows
+  // nothing over it: no card, no highlight.
+  const usableEls = (): HTMLElement[] => {
+    const windows = newWindows();
+    return windows.length > 0
+      ? windows
+      : ((step.usable ?? step.targets)?.() ?? []).filter(isShown);
+  };
+  const usable = usableEls();
+  const cardMakesWay = newWindows().length > 0;
+  windowOpen.current = cardMakesWay;
+  const rings = cardMakesWay ? [] : onScreen;
+  // The holes in the blocking layer, and in the dimming: what is usable and
+  // what is highlighted is not dimmed.
+  const openRects = mergeRects(
+    usable
+      .map((el) => toRect(el.getBoundingClientRect()))
+      .filter((r) => intersects(r, area)),
+    RING_MERGE_GAP,
+  );
+  const clearRects = mergeRects([...rings, ...openRects], RING_MERGE_GAP);
+  blocking.current = dim;
+  usableNow.current = usableEls;
+
+  // Keep the blocked part of the page blocked for the keyboard as well.
+  React.useEffect(() => {
+    const reachable = (el: Element): boolean =>
+      isReachable(el, usableNow.current(), doc, win);
+    const stop = (e: Event): void => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    // The focus cannot move into the blocked part (Tab, or Enter moving on
+    // to the next field): it stays where it was.
+    const onFocus = (e: FocusEvent): void => {
+      const el = e.target as Node | null;
+      if (!blocking.current || !el?.instanceOf(HTMLElement) || reachable(el)) {
+        return;
+      }
+      const before = e.relatedTarget as Node | null;
+      if (
+        before?.instanceOf(HTMLElement) &&
+        before.isConnected &&
+        reachable(before)
+      ) {
+        before.focus({ preventScroll: true });
+      } else {
+        el.blur();
+      }
+    };
+    const submitOf = (target: EventTarget | null): Element | null => {
+      const el = target as Node | null;
+      return el?.instanceOf(HTMLElement)
+        ? (el.closest('form')?.querySelector('button[type="submit"]') ?? null)
+        : null;
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (!blocking.current) {
+        return;
+      }
+      // Escape cancels a form or closes a window, unless a menu, a
+      // suggestion list or a window opened in the step is open: those close
+      // themselves.
+      if (
+        e.key === 'Escape' &&
+        !windowOpen.current &&
+        !doc.querySelector('.menu, .suggestion-container')
+      ) {
+        stop(e);
+      }
+      // Ctrl/Cmd+Enter saves a form.
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        const submit = submitOf(e.target);
+        if (submit && !reachable(submit)) {
+          stop(e);
+        }
+      }
+    };
+    // Enter in a field saves a form too.
+    const onSubmit = (e: SubmitEvent): void => {
+      if (!blocking.current) {
+        return;
+      }
+      const submit = e.submitter ?? submitOf(e.target);
+      if (submit && !reachable(submit)) {
+        stop(e);
+      }
+    };
+    doc.addEventListener('focusin', onFocus, true);
+    win.addEventListener('keydown', onKey, true);
+    win.addEventListener('submit', onSubmit, true);
+    return () => {
+      doc.removeEventListener('focusin', onFocus, true);
+      win.removeEventListener('keydown', onKey, true);
+      win.removeEventListener('submit', onSubmit, true);
+    };
+  }, [doc, win]);
+
+  // A field the new step blocks loses the focus (and, on phones, the
+  // keyboard), so that nothing is typed into it.
+  React.useEffect(() => {
+    const id = win.setTimeout(() => {
+      const active = doc.activeElement;
+      if (
+        blocking.current &&
+        active?.instanceOf(HTMLElement) &&
+        active !== doc.body &&
+        !isReachable(active, usableNow.current(), doc, win)
+      ) {
+        active.blur();
+      }
+    }, 0);
+    return () => win.clearTimeout(id);
+  }, [index, doc, win]);
 
   // Watch the page: leave a step that no longer applies, move on from one
   // that is done, and follow the highlighted elements as they move.
@@ -195,15 +432,22 @@ export const Tour: React.FC<{
         return;
       }
       misses.current = 0;
-      if (step.doneWhen?.()) {
+      if (!step.doneWhen?.()) {
+        cameBack.current = false;
+      } else if (!cameBack.current) {
         go(1);
         return;
       }
+      // It stays short until the user taps the card.
+      if (compact && step.whileTyping !== undefined && typingField(doc)) {
+        setShort(true);
+      }
       const now = visibleArea(doc, win);
       const key = JSON.stringify([
-        (step.targets?.() ?? [])
-          .filter(isShown)
-          .map((el) => toRect(el.getBoundingClientRect())),
+        [
+          ...(step.targets?.() ?? []).filter(isShown),
+          ...usableNow.current(),
+        ].map((el) => toRect(el.getBoundingClientRect())),
         now,
         doc.activeElement?.tagName,
         String(doc.activeElement?.className),
@@ -217,22 +461,52 @@ export const Tour: React.FC<{
         if (stableLooks.current === LOOKS_UNTIL_SETTLED) {
           fitRef.current?.();
         }
+        // The slim bar follows what is typed.
+        if (shortNow.current) {
+          setLayoutVersion((v) => v + 1);
+        }
       }
     };
     const id = win.setInterval(look, POLL);
-    return () => win.clearInterval(id);
-  }, [step, go, doc, win]);
+    // A field taking the focus may have to move the card at once, and the
+    // slim bar follows the typing.
+    doc.addEventListener('focusin', look);
+    doc.addEventListener('input', look);
+    return () => {
+      win.clearInterval(id);
+      doc.removeEventListener('focusin', look);
+      doc.removeEventListener('input', look);
+    };
+  }, [step, go, doc, win, compact]);
 
-  // Bring the step's target into view when the step starts.
+  // Bring the step's highlighted part into view when the step starts: all of
+  // it, centred, or its top if it is too tall.
   React.useEffect(() => {
     const id = win.setTimeout(() => {
-      const first = (step.targets?.() ?? []).find(isShown);
-      if (!first) {
+      const shownTargets = (step.targets?.() ?? []).filter(isShown);
+      const r = unionRect(shownTargets.map((el) => el.getBoundingClientRect()));
+      const first = shownTargets[0];
+      if (!r || !first) {
         return;
       }
-      const r = first.getBoundingClientRect();
-      const now = visibleArea(doc, win);
-      if (r.top < now.top || r.bottom > now.bottom) {
+      // What shows of the page that scrolls it (the dashboard below its
+      // header, the form), not just of the window.
+      const parent = scrollParent(first);
+      const screen = visibleArea(doc, win);
+      const clip = parent?.getBoundingClientRect();
+      const top = Math.max(screen.top, clip?.top ?? -Infinity);
+      const bottom = Math.min(screen.bottom, clip?.bottom ?? Infinity);
+      if (r.top >= top + MARGIN && r.top + r.height <= bottom - MARGIN) {
+        return;
+      }
+      const room = bottom - top;
+      const delta =
+        r.height + 2 * MARGIN <= room
+          ? r.top - (top + (room - r.height) / 2)
+          : r.top - top - MARGIN;
+      if (parent) {
+        parent.scrollBy({ top: delta, behavior: 'smooth' });
+      } else {
         first.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
     }, 60);
@@ -254,17 +528,80 @@ export const Tour: React.FC<{
     }
   });
 
-  // On a phone, while the user types in a field of the highlighted part, the
-  // card keeps clear of that field (the form keeps it in view itself).
-  const typing = compact ? typingField(doc, targets) : null;
-  const anchor = typing
-    ? toRect(typing.getBoundingClientRect())
-    : unionRect(onScreen);
   const size: Size | null =
     cardHeight === null ? null : { width: CARD_WIDTH, height: cardHeight };
-  const position = size
-    ? placeCard(anchor, size, area, compact, step.prefer)
-    : null;
+  const place = (anchor: Rect | null): CardPosition | null =>
+    size ? placeCard(anchor, size, area, compact, step.prefer) : null;
+  const field = typingField(doc);
+  const fieldRect = field ? toRect(field.getBoundingClientRect()) : null;
+  // On a phone, while the user types in a field of the highlighted part, the
+  // card keeps clear of that field (the form keeps it in view itself).
+  let typing =
+    compact && field && targets.some((t) => t.contains(field)) ? field : null;
+  let position = place(typing ? fieldRect : unionRect(onScreen));
+  // The card never covers a field being typed in elsewhere either: the
+  // field's suggestions would open in front of the card, the field behind it.
+  if (
+    field &&
+    fieldRect &&
+    !typing &&
+    position &&
+    size &&
+    intersects(fieldRect, {
+      left: position.left,
+      top: position.top,
+      right: position.left + position.width,
+      bottom: position.top + size.height,
+    })
+  ) {
+    typing = field;
+    position = place(compact ? fieldRect : unionRect([...onScreen, fieldRect]));
+  }
+
+  // The slim bar sits at the top of the visible area.
+  const shortened = short && step.whileTyping !== undefined;
+  shortNow.current = shortened;
+  if (shortened) {
+    position = {
+      left: area.left + MARGIN,
+      top: area.top + MARGIN,
+      width: area.right - area.left - 2 * MARGIN,
+      placement: 'over',
+    };
+  }
+
+  // Suggestion lists keep clear of the card (see TextSuggest): tell them
+  // whenever it appears, moves or goes.
+  const placed =
+    position && size
+      ? [position.left, position.top, position.width, size.height].join()
+      : '';
+  React.useEffect(() => {
+    doc.dispatchEvent(new CustomEvent(TOUR_CARD_MOVED));
+  }, [placed, doc]);
+  React.useEffect(
+    () => () => {
+      win.setTimeout(
+        () => doc.dispatchEvent(new CustomEvent(TOUR_CARD_MOVED)),
+        0,
+      );
+    },
+    [doc, win],
+  );
+
+  // The slim bar covers the top of the screen: scroll the field being typed
+  // in, or else the highlighted part, out from under it.
+  const fitBelowBar = (): void => {
+    const target = fieldRect ?? unionRect(onScreen);
+    const first = field ?? targets[0];
+    if (!position || !size || !target || !first) {
+      return;
+    }
+    const shift = position.top + size.height + GAP - target.top;
+    if (shift > 0) {
+      scrollParent(first)?.scrollBy({ top: -shift, behavior: 'smooth' });
+    }
+  };
 
   // On a phone with the keyboard up, the card may find no room above or below
   // its target and cover it. Then scroll the page so that both fit, once the
@@ -272,6 +609,10 @@ export const Tour: React.FC<{
   // only once per step, visible area and focus, so the tour fights neither the
   // form nor the user's own scrolling. The watcher above calls this.
   fitRef.current = (): void => {
+    if (shortened) {
+      fitBelowBar();
+      return;
+    }
     if (
       !compact ||
       typing ||
@@ -305,6 +646,17 @@ export const Tour: React.FC<{
   const action =
     step.action === undefined ? { label: last ? 'Done' : 'Next' } : step.action;
   const body = isRenderFunction(step.body) ? step.body() : step.body;
+  const whileTyping = isRenderFunction(step.whileTyping)
+    ? step.whileTyping()
+    : step.whileTyping;
+
+  // On phones, the buttons that move the tour on close the on-screen
+  // keyboard: the next card needs the room.
+  const closeKeyboard = (): void => {
+    if (doc.body.hasClass('is-mobile')) {
+      blurTextField(doc);
+    }
+  };
 
   const leftButton =
     index === 0 ? (
@@ -314,7 +666,13 @@ export const Tour: React.FC<{
         </button>
       ) : null
     ) : step.noBack ? null : (
-      <button type="button" onClick={() => go(-1)}>
+      <button
+        type="button"
+        onClick={() => {
+          closeKeyboard();
+          go(-1);
+        }}
+      >
         Back
       </button>
     );
@@ -328,6 +686,7 @@ export const Tour: React.FC<{
         type="button"
         className="mod-cta"
         onClick={() => {
+          closeKeyboard();
           if (action.run) {
             action.run();
           } else {
@@ -341,26 +700,51 @@ export const Tour: React.FC<{
 
   const viewW = win.innerWidth;
   const viewH = win.innerHeight;
+  // The whole window, with holes for `holes`.
+  const withHoles = (holes: Rect[]): string =>
+    [
+      `M0,0 H${viewW} V${viewH} H0 Z`,
+      ...holes.map((r) => roundedRectPath(r, RING_RADIUS)),
+    ].join(' ');
 
   return (
     <>
       {dim ? (
-        <svg
-          className="ledger-tour-dim"
-          width={viewW}
-          height={viewH}
-          aria-hidden="true"
-        >
-          <path
-            fillRule="evenodd"
-            d={[
-              `M0,0 H${viewW} V${viewH} H0 Z`,
-              ...onScreen.map((r) => roundedRectPath(r, RING_RADIUS)),
-            ].join(' ')}
-          />
-        </svg>
+        <>
+          <svg
+            className="ledger-tour-dim"
+            width={viewW}
+            height={viewH}
+            aria-hidden="true"
+          >
+            <path fillRule="evenodd" d={withHoles(clearRects)} />
+          </svg>
+          {/* Takes the clicks and taps outside what is usable. The wheel
+              still scrolls what is underneath. */}
+          <svg
+            className="ledger-tour-block"
+            width={viewW}
+            height={viewH}
+            aria-hidden="true"
+          >
+            <path
+              fillRule="evenodd"
+              d={withHoles(openRects)}
+              onWheel={(e) => {
+                const under = doc
+                  .elementsFromPoint(e.clientX, e.clientY)
+                  .find((el) => !inTour(el));
+                const line = e.deltaMode === 1 ? 16 : 1;
+                (under ? scroller(under) : null)?.scrollBy({
+                  top: e.deltaY * line,
+                  left: e.deltaX * line,
+                });
+              }}
+            />
+          </svg>
+        </>
       ) : null}
-      {onScreen.map((r, i) => (
+      {rings.map((r, i) => (
         <div
           key={i}
           className="ledger-tour-ring"
@@ -369,18 +753,25 @@ export const Tour: React.FC<{
       ))}
       <div
         ref={cardRef}
-        className={`ledger-tour-card${compact ? ' is-compact' : ''}`}
+        className={`ledger-tour-card${compact ? ' is-compact' : ''}${
+          shortened ? ' is-short' : ''
+        }`}
         data-step={step.id}
         role="dialog"
         aria-label="Pocket Ledger tour"
         aria-live="polite"
         style={
           position
-            ? { left: position.left, top: position.top, width: position.width }
+            ? {
+                left: position.left,
+                top: position.top,
+                width: position.width,
+                visibility: cardMakesWay ? 'hidden' : undefined,
+              }
             : { left: 0, top: 0, width: CARD_WIDTH, visibility: 'hidden' }
         }
-        // Pressing the card's buttons must not take the focus (and the
-        // on-screen keyboard) away from a field the user is typing in.
+        // Pressing the card's buttons must not take the focus away from a
+        // field the user is typing in (closeKeyboard decides on phones).
         onPointerDown={(e) => {
           if ((e.target as Element).closest('button')) {
             e.preventDefault();
@@ -391,7 +782,20 @@ export const Tour: React.FC<{
             e.preventDefault();
           }
         }}
+        // A tap on a short card shows all of it, without the keyboard.
+        onClick={(e) => {
+          if (shortened && !(e.target as Element).closest('button')) {
+            blurTextField(doc);
+            setShort(false);
+          }
+        }}
       >
+        {shortened ? (
+          <div className="ledger-tour-short">
+            <div className="ledger-tour-short-text">{whileTyping}</div>
+            <ExpandIcon />
+          </div>
+        ) : null}
         <div className="ledger-tour-head">
           <span className="ledger-tour-progress">
             {progress ? `${number} of ${counted}` : ''}
@@ -405,10 +809,14 @@ export const Tour: React.FC<{
             onClick={() => onEnd(false)}
           />
         </div>
-        <div className="ledger-tour-title">{step.title}</div>
-        <div className="ledger-tour-body">{body}</div>
+        {shortened ? null : (
+          <>
+            <div className="ledger-tour-title">{step.title}</div>
+            <div className="ledger-tour-body">{body}</div>
+          </>
+        )}
         {/* A card that moves on by itself may have no buttons at all. */}
-        {leftButton || rightButton ? (
+        {!shortened && (leftButton || rightButton) ? (
           <div className="ledger-tour-buttons">
             {leftButton ?? <span />}
             {rightButton}

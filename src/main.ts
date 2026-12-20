@@ -10,6 +10,7 @@ import { LedgerView, LedgerViewType } from './ledgerview';
 import type { TransactionCache } from './parser';
 import { ISettings, settingsWithDefaults } from './settings';
 import { SettingsTab } from './settings-tab';
+import { untypedAccounts } from './transaction-utils';
 import { Tutorial } from './tutorial';
 import { ADD_RIBBON_LABEL, DASHBOARD_RIBBON_LABEL } from './ui/tutorialSteps';
 import type { default as MomentType } from 'moment';
@@ -73,9 +74,8 @@ export default class LedgerPlugin extends Plugin {
     this.tutorial = new Tutorial(this);
 
     addIcon('ledger', billIcon);
-    this.addRibbonIcon('ledger', ADD_RIBBON_LABEL, async () => {
-      const ledgerFile = await this.createLedgerFileIfMissing();
-      new LedgerModifier(this, ledgerFile).openExpenseModal('new');
+    this.addRibbonIcon('ledger', ADD_RIBBON_LABEL, () => {
+      void this.openAddForm();
     });
     this.addRibbonIcon('trending-up', DASHBOARD_RIBBON_LABEL, () => {
       void this.openLedgerDashboard();
@@ -260,9 +260,8 @@ export default class LedgerPlugin extends Plugin {
       id: 'add-transaction',
       name: 'Add transaction',
       icon: 'ledger',
-      callback: async () => {
-        const ledgerFile = await this.createLedgerFileIfMissing();
-        new LedgerModifier(this, ledgerFile).openExpenseModal('new');
+      callback: () => {
+        void this.openAddForm();
       },
     });
 
@@ -386,6 +385,18 @@ export default class LedgerPlugin extends Plugin {
    * updateLinksAfterRename rewrites links in the ledger file that pointed at
    * `oldPath` (a file, or a folder containing linked files) to `newPath`.
    */
+  /** openSettings opens Pocket Ledger's tab of Obsidian's settings. */
+  public readonly openSettings = (): void => {
+    // Obsidian's settings window is not part of its public API.
+    const setting = (
+      this.app as unknown as {
+        setting?: { open(): void; openTabById(id: string): void };
+      }
+    ).setting;
+    setting?.open();
+    setting?.openTabById(this.manifest.id);
+  };
+
   private readonly updateLinksAfterRename = async (
     newPath: string,
     oldPath: string,
@@ -442,7 +453,21 @@ export default class LedgerPlugin extends Plugin {
   ): Promise<void> => {
     // TODO: Support pre-populating fields, or even completely skipping the form
     // by passing the correct data here.
+    await this.openAddForm();
+  };
+
+  /**
+   * openAddForm opens the form for a new transaction (the sidebar button, the
+   * command and obsidian://ledger). While accounts in the ledger file have no
+   * account type, it opens the dashboard instead, which says what to do
+   * about them.
+   */
+  private readonly openAddForm = async (): Promise<void> => {
     const ledgerFile = await this.createLedgerFileIfMissing();
+    if (this.txCache && untypedAccounts(this.txCache).length > 0) {
+      await this.openLedgerDashboard();
+      return;
+    }
     new LedgerModifier(this, ledgerFile).openExpenseModal('new');
   };
 

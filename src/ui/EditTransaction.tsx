@@ -7,22 +7,25 @@ import {
   AccountNameContext,
   accountNameError,
   accountPrefixes,
-  accountsKind,
   accountToSave,
-  equityLast,
+  Direction,
+  directionOf,
+  equityFirst,
+  FILL_FORM_EVENT,
   formatAmountInput,
+  FormFill,
   initialBalanceAccountError,
   isInitialBalancesTransaction,
-  kindExplanation,
-  kindName,
   ledgerIsEmpty,
-  nextKind,
+  LinesBalance,
+  linesBalance,
   normalizeAmountInput,
+  otherDirection,
+  outgoingFirst,
   prefixSuggestions,
   resolveAccount,
-  splitBalance,
+  signedAmount,
   subcategoryHint,
-  sumAmounts,
 } from '../form-utils';
 import { roundCents, union } from '../generic-utils';
 import { Operation } from '../modals';
@@ -44,18 +47,24 @@ import {
 import {
   dealiasAccount,
   formatComment,
+  formatTotal,
   formatTransaction,
-  getAccountsForPayee,
   getMemoFromComment,
-  getTotalAsNum,
-  getTransactionKind,
+  getPostingsForPayee,
   getTransactionLink,
   getTransactionTags,
   isRecurringTag,
+  MoneyFlow,
+  moneyFlow,
   recurringInstanceId,
   recurringTagFor,
   TransactionKind,
 } from '../transaction-utils';
+import {
+  DIRECTION_MEANING,
+  DIRECTION_NAME,
+  DirectionIcon,
+} from './DirectionIcon';
 import { LinkFormValue, LinkSelect } from './Link';
 import {
   defaultRecurringValue,
@@ -74,24 +83,26 @@ import {
   showAboveKeyboard,
 } from './viewport';
 import { Field, FieldArray, Form, Formik, FormikProps } from 'formik';
-import { err, ok, Result } from 'neverthrow';
 import { Platform } from 'obsidian';
 import React from 'react';
 
 /*
- * The add/edit transaction form. One page: amount (with the type button) and
- * date, the payee, the accounts (From, then one or more To lines), the extras
- * (tag, repeat, memo, attachment) and the buttons. Styles live in styles.css
- * under `.ledger-form`.
+ * The add/edit transaction form. One page: the date and the payee, the lines
+ * (each an account with the amount that leaves it or arrives in it), the
+ * total, the extras (tag, repeat, memo, attachment) and the buttons. Styles
+ * live in styles.css under `.ledger-form`.
  *
- * Lines are kept in the order they are written to the ledger file: the "To"
- * lines first, the "From" line last (as before). The form shows From first.
+ * A line is outgoing (money leaves its account) or incoming (money arrives
+ * in it); its icon says which and switches it. Amounts have no sign, and the
+ * one amount left empty balances the others. The form shows outgoing lines
+ * first; switching a line does not move it. The file keeps incoming lines
+ * first and outgoing lines last, as before.
  *
  * Initial balances (the first transaction of an empty ledger, and any
  * transaction with one equity account) use the same form with a few parts
- * fixed: From is the equity account and cannot be changed, every To line has
- * its own amount and the total is their sum, there is no type button, and
- * the tag, repeat and attachment are left out.
+ * fixed: the equity account is the first line and cannot be changed (its
+ * amount balances the others), every other line needs its amount, and the
+ * tag, repeat and attachment are left out.
  */
 
 // The form switches to its two-column layout from this width (its own width,
@@ -99,38 +110,13 @@ import React from 'react';
 const WIDE_FORM_WIDTH = 520;
 
 /**
- * calcPlaceholderExpenseLineAmount determines the amount that must be assigned
- * to each expense line that does not yet have a value in order for the sum of
- * the expense lines to balance.
- */
-const calcPlaceholderExpenseLineAmount = (
-  values: Values,
-): Result<string, string> => {
-  const linesExceptLast = values.lines.slice(0, -1);
-  const numEmptyLines = linesExceptLast.filter(
-    (line) => line.amount === '',
-  ).length;
-  const unassignedTotal = roundCents(
-    linesExceptLast.reduce(
-      (amount, line) =>
-        line.amount === '' ? amount : amount - parseFloat(line.amount),
-      parseFloat(values.total),
-    ),
-  );
-  if (numEmptyLines === 0 && unassignedTotal !== 0) {
-    return err(
-      'All expense lines assigned, however amounts do not balance to 0',
-    );
-  }
-  return ok((unassignedTotal / numEmptyLines).toFixed(2));
-};
-
-/**
  * Line is analagous to EnhancedExpenseLine, however the types are slightly
- * different to facilitate with use in the form.
+ * different to facilitate with use in the form: the amount has no sign, the
+ * direction gives it.
  */
 interface Line {
   id: number;
+  dir: Direction;
   account: string;
   amount: string;
   comment: string;
@@ -138,17 +124,9 @@ interface Line {
   currency?: string;
 }
 
-const lineToEnhancedExpenseLine = (line: Line): EnhancedExpenseLine => ({
-  account: line.account,
-  dealiasedAccount: line.account,
-  amount: parseFloat(line.amount),
-  reconcile: line.reconcile,
-  comment: line.comment.trim() || undefined,
-  currency: line.currency,
-});
-
-const emptyLine = (id: number): Line => ({
+const emptyLine = (id: number, dir: Direction): Line => ({
   id,
+  dir,
   account: '',
   amount: '',
   comment: '',
@@ -157,9 +135,7 @@ const emptyLine = (id: number): Line => ({
 
 export interface Values {
   payee: string;
-  txType: TransactionKind;
   date: string;
-  total: string;
   lines: Line[];
 
   /**
@@ -181,7 +157,6 @@ export interface Values {
 interface ValueErrors {
   payee?: string;
   date?: string;
-  total?: string;
   lines?: string;
 }
 
@@ -280,34 +255,6 @@ const MemoIcon = (): JSX.Element => (
   </Icon>
 );
 
-/**
- * KindSignIcon is the −, + or ⇄ on the type button. Drawn rather than typed,
- * because the font places these characters at different heights; as icons
- * they all sit centred next to the currency symbol.
- */
-const KindSignIcon: React.FC<{ kind: TransactionKind }> = ({
-  kind,
-}): JSX.Element => (
-  <svg
-    className="ledger-kind-sign"
-    width="12"
-    height="12"
-    viewBox="0 0 12 12"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {kind === 'expense' ? <path d="M2 6h8" /> : null}
-    {kind === 'income' ? <path d="M2 6h8M6 2v8" /> : null}
-    {kind === 'transfer' ? (
-      <path d="M2 4h8M8 2l2 2-2 2M10 8H2M4 6 2 8l2 2" />
-    ) : null}
-  </svg>
-);
-
 const PlusIcon = (): JSX.Element => (
   <Icon size={14}>
     <path d="M5 12h14" />
@@ -340,30 +287,29 @@ const TrashIcon = (): JSX.Element => (
 /* ---------- Small inputs ---------- */
 
 /**
- * AmountInput is a plain text field for money: it opens the decimal keypad on
- * phones, accepts a decimal comma and tidies the value to two decimals when it
- * loses focus.
+ * AmountInput is a plain text field for money: it accepts a decimal comma and
+ * tidies the value to two decimals when it loses focus (`onCommit` then gets
+ * the tidied value instead of `onChange`).
  *
- * `negative` is for amounts that may be typed with a minus (a split's lines,
- * where the type button does not set the sign). The decimal keypad of iPhones
- * and iPads has no minus key, so there these open the full keyboard, which
- * has it on its 123 page.
+ * A minus may be typed to switch a line's direction. The decimal keypad of
+ * iPhones and iPads has neither a minus nor an Enter key, so there the field
+ * opens the full keyboard, which has both on its 123 page.
  */
 const AmountInput: React.FC<{
   value: string;
   onChange: (value: string) => void;
+  onCommit?: (value: string) => void;
   placeholder?: string;
   ariaLabel: string;
   className?: string;
   inputRef?: React.Ref<HTMLInputElement>;
   // Called for Enter (without Ctrl/Cmd) instead of submitting the form.
   onEnter?: () => void;
-  negative?: boolean;
 }> = (props): JSX.Element => (
   <input
     ref={props.inputRef}
     type="text"
-    inputMode={props.negative && Platform.isIosApp ? 'text' : 'decimal'}
+    inputMode={Platform.isIosApp ? 'text' : 'decimal'}
     autoCorrect="off"
     autoCapitalize="off"
     spellCheck={false}
@@ -374,7 +320,9 @@ const AmountInput: React.FC<{
     placeholder={props.placeholder}
     aria-label={props.ariaLabel}
     onChange={(e) => props.onChange(normalizeAmountInput(e.target.value))}
-    onBlur={() => props.onChange(formatAmountInput(props.value))}
+    onBlur={() =>
+      (props.onCommit ?? props.onChange)(formatAmountInput(props.value))
+    }
     onKeyDown={(e) => {
       if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && props.onEnter) {
         e.preventDefault();
@@ -399,6 +347,15 @@ const focusSoon = (target: () => HTMLElement | null | undefined): void => {
   window.setTimeout(() => target()?.focus(), 0);
 };
 
+/** The note under the lines that says by how much they do not balance. */
+const imbalanceText = (
+  balance: Extract<LinesBalance, { state: 'unbalanced' }>,
+  currency: string,
+): string =>
+  `${currency}${balance.diff.toFixed(2)} more ${
+    balance.more === 'in' ? 'incoming' : 'outgoing'
+  }`;
+
 export const EditTransaction: React.FC<{
   currencySymbol: string;
   initialState: EnhancedTransaction;
@@ -416,11 +373,13 @@ export const EditTransaction: React.FC<{
   // Called for Cancel (and Escape in the inline form). The owner decides
   // whether to ask about unsaved changes first.
   onCancel: () => void;
-  // Focus the amount field when the form opens.
+  // Focus the payee field (the first account of initial balances) when the
+  // form opens.
   autoFocus?: boolean;
 }> = (props): JSX.Element => {
   const variant = props.variant ?? 'modal';
   const { accountType } = props.txCache;
+  const click = Platform.isMobile ? 'Tap' : 'Click';
 
   // When editing an existing recurring transaction the form is pre-filled from
   // it rather than from a regular transaction.
@@ -490,12 +449,8 @@ export const EditTransaction: React.FC<{
         ? ledgerIsEmpty(props.txCache)
         : isInitialBalancesTransaction(effectiveInitial, accountType),
   );
-
-  const initialKind: TransactionKind = initialBalances
-    ? 'transfer'
-    : isNew
-      ? 'expense'
-      : getTransactionKind(effectiveInitial, accountType);
+  // The equity line of initial balances, the first line, cannot be changed.
+  const isLocked = (index: number): boolean => initialBalances && index === 0;
 
   const isEquityLine = (line: Line): boolean =>
     accountType(dealiasAccount(line.account, props.txCache.aliases)) ===
@@ -504,20 +459,23 @@ export const EditTransaction: React.FC<{
     .filter((line): line is EnhancedExpenseLine => 'account' in line)
     .map((line, i): Line => ({
       id: i,
+      dir: directionOf(line.amount),
       account: line.account,
-      amount: line.amount.toFixed(2),
+      amount: Math.abs(line.amount).toFixed(2),
       comment: line.comment || '',
       reconcile: line.reconcile,
       currency: line.currency,
     }));
   const initialLines: Line[] = isNew
     ? initialBalances
-      ? [emptyLine(0), { ...emptyLine(1), account: OPENING_BALANCES_ACCOUNT }]
-      : [emptyLine(0), emptyLine(1)]
+      ? [
+          { ...emptyLine(0, 'out'), account: OPENING_BALANCES_ACCOUNT },
+          emptyLine(1, 'in'),
+        ]
+      : [emptyLine(0, 'out'), emptyLine(1, 'in')]
     : initialBalances
-      ? // The equity account is the From line, which the form keeps last.
-        equityLast(fileLines, isEquityLine)
-      : fileLines;
+      ? equityFirst(fileLines, isEquityLine)
+      : outgoingFirst(fileLines);
 
   // How account names are checked and read (see accountNameError).
   const nameContext: AccountNameContext = {
@@ -539,13 +497,9 @@ export const EditTransaction: React.FC<{
         ? INITIAL_BALANCES_PAYEE
         : ''
       : effectiveInitial.value.payee,
-    // An existing transaction opens with its type (as shown by the list's
-    // color coding) selected.
-    txType: initialKind,
     date: isNew
       ? window.moment().format('YYYY-MM-DD')
       : window.moment(effectiveInitial.value.date).format('YYYY-MM-DD'),
-    total: isNew ? '' : getTotalAsNum(effectiveInitial).toFixed(2),
     tag: isNew
       ? ''
       : getTransactionTags(effectiveInitial).filter(
@@ -571,22 +525,90 @@ export const EditTransaction: React.FC<{
     lines: initialLines,
   };
 
-  /* ----- Type: what the user chose vs. what the accounts make it ----- */
+  /* ----- What the lines add up to ----- */
 
-  // The type the user last chose with the type button. The button shows the
-  // type the accounts make the transaction once they are all filled in; when
-  // that differs from this choice a short note explains why.
-  const [intent, setIntent] = React.useState<TransactionKind>(initialKind);
-  // Bumped whenever the type changes by itself, to replay the highlight.
-  const [pulse, setPulse] = React.useState(0);
-  // Whether the user typed or picked an account themselves. Until then the
-  // accounts belong to autofill and follow the payee and the type.
+  /**
+   * analyse works out what the form's values make: how the lines balance,
+   * every line's signed amount (with the empty one filled in, and the equity
+   * line of initial balances balancing the rest), the type the accounts make
+   * and the total.
+   */
+  const analyse = (
+    values: Values,
+  ): {
+    balance: LinesBalance;
+    amounts: number[];
+    flow: MoneyFlow;
+    kind: TransactionKind | undefined;
+  } => {
+    const lines = values.lines;
+    const typedAmount = (line: Line): number => {
+      const n = parseFloat(line.amount);
+      return Number.isNaN(n) ? 0 : signedAmount(line.dir, n);
+    };
+    // The type and the total are worked out as for the lists (moneyFlow), so
+    // the form and the lists always show the same.
+    const flowOf = (amounts: number[]): MoneyFlow =>
+      moneyFlow(
+        lines.map((l, i) => ({
+          account: resolve(l.account),
+          amount: amounts[i],
+        })),
+        accountType,
+      );
+    if (initialBalances) {
+      const rest = lines.slice(1).map(typedAmount);
+      const own = roundCents(rest.reduce((sum, n) => sum + n, 0));
+      const amounts = [roundCents(-own), ...rest];
+      const flow = flowOf(amounts);
+      return {
+        balance: { state: 'balanced' },
+        amounts,
+        flow,
+        kind: flow.kind,
+      };
+    }
+    const balance = linesBalance(lines);
+    const fill = balance.state === 'balanced' ? balance.fill : undefined;
+    const amounts = lines.map((line, i) =>
+      fill?.index === i
+        ? signedAmount(line.dir, fill.amount)
+        : typedAmount(line),
+    );
+    const flow = flowOf(amounts);
+    // The type is only known once every line has its account and the
+    // amounts say where the money goes. A new account without an account
+    // prefix has no type yet (it is refused on saving).
+    const decided =
+      lines.every(
+        (l) =>
+          l.account.trim() !== '' &&
+          accountNameError(l.account, 'out', nameContext) === undefined,
+      ) &&
+      (balance.state === 'balanced' || balance.state === 'unbalanced');
+    return { balance, amounts, flow, kind: decided ? flow.kind : undefined };
+  };
+
+  // A brand new transfer may leave the payee empty: it is then named after the
+  // accounts ("Checking to Savings"). Existing transactions keep their payee.
+  const payeeRequired = (kind: TransactionKind | undefined): boolean =>
+    initialBalances || !(isNew && kind === 'transfer');
+
+  /* ----- State ----- */
+
+  // Whether the user typed or picked an account or amount themselves. Until
+  // then the lines belong to autofill and follow the payee.
   const accountsTouched = React.useRef(!isNew);
-  // Tracks the payee and type the accounts were last auto-filled for, so that
-  // simply re-focusing the payee field does not clobber anything.
+  // The payee the lines were last auto-filled for, so that simply re-focusing
+  // the payee field does not clobber anything.
   const lastAutofill = React.useRef<string>('');
-  // Whether the memo rows are shown under every To line (the Memo chip
-  // toggles this). Lines that have a memo always show theirs.
+  // The line whose icon lights up because a minus switched it, and a counter
+  // that replays the highlight.
+  const [flip, setFlip] = React.useState<{ id: number; n: number } | null>(
+    null,
+  );
+  // Whether the memo rows are shown under every line (the Memo chip toggles
+  // this). Lines that have a memo always show theirs.
   const [memosOpen, setMemosOpen] = React.useState(false);
   // Counts the changes to the schedule made while editing one of its
   // transactions, to show the note that saving updates the schedule.
@@ -611,12 +633,11 @@ export const EditTransaction: React.FC<{
   // The line whose account field should get focus after it was added.
   const [focusLineId, setFocusLineId] = React.useState<number | null>(null);
   const lineInputs = React.useRef(new Map<number, HTMLInputElement>());
-  // The amount fields of a split's To lines, by line id.
+  // The amount fields of the lines, by line id.
   const lineAmountInputs = React.useRef(new Map<number, HTMLInputElement>());
-  const amountRef = React.useRef<HTMLInputElement | null>(null);
   const payeeRef = React.useRef<HTMLInputElement | null>(null);
-  const fromRef = React.useRef<HTMLInputElement | null>(null);
   const submitRef = React.useRef<HTMLButtonElement | null>(null);
+  const formikRef = React.useRef<FormikProps<Values>>(null);
 
   React.useEffect(() => {
     if (focusLineId !== null) {
@@ -625,36 +646,75 @@ export const EditTransaction: React.FC<{
     }
   }, [focusLineId]);
 
-  // The first To line's account field, where typing starts in the initial
-  // balances form.
-  const firstToInput = (): HTMLInputElement | null =>
-    rootRef.current?.querySelector<HTMLInputElement>(
-      '.ledger-accounts-to .ledger-line input',
-    ) ?? null;
+  // The first account field of the initial balances (after the equity line),
+  // where typing starts.
+  const firstAccountInput = (): HTMLInputElement | undefined =>
+    lineInputs.current.get(initialLines[1]?.id ?? -1);
 
   React.useEffect(() => {
-    // The first initial balances of the tutorial: a tour card explains the
-    // accounts first, and typing starts once it is closed.
+    // New initial balances: a tour card explains the accounts first, and
+    // typing starts once it is closed.
     const explained =
       initialBalances &&
       isNew &&
       !!rootRef.current &&
       props.updater.tutorial.explainInitialBalances(rootRef.current, () =>
-        firstToInput()?.focus(),
+        firstAccountInput()?.focus(),
       );
-    if (props.autoFocus && !explained) {
+    // During the tour the user reads its card first: a focused field would
+    // open its suggestions over it.
+    if (props.autoFocus && !explained && !props.updater.tutorial.running) {
       // Wait for the modal/card to be laid out before focusing.
       window.setTimeout(
         () =>
           initialBalances
-            ? firstToInput()?.focus()
-            : amountRef.current?.focus(),
+            ? firstAccountInput()?.focus()
+            : payeeRef.current?.focus(),
         50,
       );
     }
   }, []);
 
-  /* ----- Layout: two columns when the form itself is wide enough ----- */
+  /* ----- The tour's example: filled in on request ----- */
+
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) {
+      return;
+    }
+    const onFill = (e: Event): void => {
+      const fill = (e as CustomEvent<FormFill>).detail;
+      if (!fill || initialBalances) {
+        return;
+      }
+      // An empty fill (the tour going back) leaves the lines to autofill
+      // again, as in a new form.
+      accountsTouched.current = fill.lines.some((l) => l.account !== '');
+      lastAutofill.current = '';
+      // Leave the field being typed in first (a suggestion field commits
+      // its text then), and close the on-screen keyboard.
+      (activeDocument.activeElement as HTMLElement | null)?.blur();
+      window.setTimeout(() => {
+        const formik = formikRef.current;
+        if (!formik) {
+          return;
+        }
+        void formik.setValues({
+          ...formik.values,
+          payee: fill.payee,
+          lines: fill.lines.map((l, i) => ({
+            ...emptyLine(i, l.dir),
+            account: l.account,
+            amount: l.amount,
+          })),
+        });
+      }, 0);
+    };
+    root.addEventListener(FILL_FORM_EVENT, onFill);
+    return () => root.removeEventListener(FILL_FORM_EVENT, onFill);
+  }, []);
+
+  /* ----- Layout: roomier when the form itself is wide enough ----- */
 
   const rootRef = React.useRef<HTMLDivElement>(null);
   const [wide, setWide] = React.useState(false);
@@ -721,128 +781,67 @@ export const EditTransaction: React.FC<{
   /* ----- Autofill ----- */
 
   /**
-   * autofillAccounts fills the accounts from the most recent transaction with
-   * the same payee and type. Only for new transactions, and only as long as
-   * the user has not chosen accounts themselves. With no match, accounts that
-   * came from an earlier autofill are cleared again.
+   * autofillAccounts fills the lines from the most recent transaction with
+   * the same payee: its accounts, outgoing or incoming as they were, without
+   * amounts. Only for new transactions, and only as long as the user has not
+   * changed the lines themselves. With no match, lines that came from an
+   * earlier autofill are cleared again.
    */
   const autofillAccounts = (
     formik: FormikProps<Values>,
     payee: string,
-    kind: TransactionKind,
   ): void => {
     if (initialBalances || !isNew || accountsTouched.current || payee === '') {
       return;
     }
-    const key = `${kind}\u0000${payee}`;
-    if (key === lastAutofill.current) {
+    if (payee === lastAutofill.current) {
       return;
     }
     const hadAutofill = lastAutofill.current !== '';
-    lastAutofill.current = key;
+    lastAutofill.current = payee;
 
-    const accounts = getAccountsForPayee(props.txCache.transactions, payee, {
-      kind,
-      accountType,
-    });
-    if (accounts.length === 0) {
+    const postings = getPostingsForPayee(props.txCache.transactions, payee);
+    if (postings.length === 0) {
       if (hadAutofill) {
-        formik.setFieldValue(
-          'lines',
-          formik.values.lines.length > 2
-            ? [emptyLine(0), emptyLine(1)]
-            : formik.values.lines.map((l) => ({ ...l, account: '' })),
-        );
+        formik.setFieldValue('lines', [
+          emptyLine(0, 'out'),
+          emptyLine(1, 'in'),
+        ]);
       }
       return;
     }
-    // Always keep at least two lines, and create extra lines if the payee was
-    // previously used with more than two accounts.
-    const count = Math.max(accounts.length, 2);
+    const lines = outgoingFirst(
+      postings.map((p, i): Line => ({
+        ...emptyLine(i, directionOf(p.amount)),
+        account: p.account,
+      })),
+    );
+    // Always keep at least two lines.
     formik.setFieldValue(
       'lines',
-      Array.from({ length: count }, (_unused, idx): Line => ({
-        ...emptyLine(idx),
-        account: accounts[idx] || '',
-      })),
+      lines.length >= 2
+        ? lines
+        : [...lines, emptyLine(lines.length, otherDirection(lines[0].dir))],
     );
   };
 
   /* ----- Suggestions ----- */
 
-  // The account prefixes themselves are suggested too, so there is something
-  // to pick before the ledger has accounts. Equity accounts are left out:
-  // only the initial balances use them, and there From is fixed.
+  // Every account field offers the same list, with the account prefixes
+  // themselves, so there is something to pick before the ledger has
+  // accounts. Equity accounts are left out: only the initial balances use
+  // them, and there the equity line is fixed.
   const prefixes = nameContext.prefixes;
   const allAccounts = union(
     props.txCache.accounts.filter((a) => accountType(a) !== 'equity'),
     prefixSuggestions(prefixes, ['asset', 'liability', 'income', 'expense']),
   );
+  // Initial balances are only entered for asset and liability accounts.
   const assetsAndLiabilities = union(
     props.txCache.assetAccounts,
     props.txCache.liabilityAccounts,
     prefixSuggestions(prefixes, ['asset', 'liability']),
   );
-  // Liabilities are suggested alongside expense and income accounts so that,
-  // for example, paying down a credit card or recording a refund can be entered
-  // directly into the expense/income field.
-  const expensesAndLiabilities = union(
-    props.txCache.expenseAccounts,
-    props.txCache.liabilityAccounts,
-    prefixSuggestions(prefixes, ['expense', 'liability']),
-  );
-  const incomeAndLiabilities = union(
-    props.txCache.incomeAccounts,
-    props.txCache.liabilityAccounts,
-    prefixSuggestions(prefixes, ['income', 'liability']),
-  );
-
-  /**
-   * accountSuggestions returns the accounts to suggest first for a line (those
-   * that fit the type) and the heading for them. Every other account follows
-   * under "Other accounts", so nothing is ever hidden.
-   */
-  const accountSuggestions = (
-    kind: TransactionKind,
-    isFrom: boolean,
-    isSplit: boolean,
-  ): { primary: string[]; label: string } => {
-    // Initial balances are only entered for asset and liability accounts.
-    if (initialBalances) {
-      return { primary: assetsAndLiabilities, label: 'Your accounts' };
-    }
-    if (isSplit) {
-      return { primary: allAccounts, label: 'Accounts' };
-    }
-    const own = { primary: assetsAndLiabilities, label: 'Your accounts' };
-    let pick = own;
-    if (kind === 'expense' && !isFrom) {
-      pick = { primary: expensesAndLiabilities, label: 'Expense accounts' };
-    } else if (kind === 'income' && isFrom) {
-      pick = { primary: incomeAndLiabilities, label: 'Income accounts' };
-    }
-    // If no accounts could be categorized (e.g. account types are not
-    // declared and the prefixes in the settings do not match), suggest all.
-    return pick.primary.length > 0
-      ? pick
-      : { primary: allAccounts, label: 'Accounts' };
-  };
-
-  const accountPlaceholder = (
-    kind: TransactionKind,
-    isFrom: boolean,
-  ): string => {
-    if (initialBalances) {
-      return 'Account';
-    }
-    if (kind === 'expense') {
-      return isFrom ? 'Paid from' : 'Expense account';
-    }
-    if (kind === 'income') {
-      return isFrom ? 'Income account' : 'Paid into';
-    }
-    return isFrom ? 'From account' : 'To account';
-  };
 
   /* ----- Buttons ----- */
 
@@ -874,26 +873,13 @@ export const EditTransaction: React.FC<{
     </button>
   ) : null;
 
-  /** addToLine adds another To line (above the From line) and focuses it. */
-  const addToLine = (formik: FormikProps<Values>): void => {
+  /** addLine adds an incoming line at the end and focuses it. */
+  const addLine = (formik: FormikProps<Values>): void => {
     const lines = formik.values.lines;
     const id = lines.reduce((max, line) => Math.max(max, line.id), -1) + 1;
-    // Turning a plain transaction into a split: both To lines start without
-    // an amount, so they share the total until one is typed in. Initial
-    // balances have an amount on every line from the start.
-    const toLines =
-      lines.length === 2 && !initialBalances
-        ? [{ ...lines[0], amount: '' }]
-        : lines.slice(0, -1);
-    const next = [...toLines, emptyLine(id), lines[lines.length - 1]];
-    formik.setFieldValue('lines', next);
+    formik.setFieldValue('lines', [...lines, emptyLine(id, 'in')]);
     setFocusLineId(id);
   };
-
-  // A brand new transfer may leave the payee empty: it is then named after the
-  // accounts ("Checking to Savings"). Existing transactions keep their payee.
-  const payeeRequired = (kind: TransactionKind): boolean =>
-    initialBalances || !(isNew && kind === 'transfer');
 
   return (
     <div
@@ -915,110 +901,106 @@ export const EditTransaction: React.FC<{
       ) : null}
 
       <Formik
+        innerRef={formikRef}
         initialValues={initialValues}
         validateOnChange={true}
         validateOnBlur={false}
         validate={(values) => {
           const errors: ValueErrors = {};
+          const { balance, kind } = analyse(values);
 
           if (values.date === '') {
             errors.date = 'Choose a date.';
           }
-          if (
-            !initialBalances &&
-            (values.total === '' || Number.isNaN(parseFloat(values.total)))
-          ) {
-            errors.total = 'Enter the amount.';
-          }
-          if (payeeRequired(values.txType) && values.payee.trim() === '') {
+          if (payeeRequired(kind) && values.payee.trim() === '') {
             errors.payee = initialBalances
               ? 'Enter a payee.'
               : 'Enter who the payment was to or from.';
           }
-          const last = values.lines.length - 1;
           // A new account must follow the account prefixes; initial balances
-          // only go to asset and liability accounts. The fixed From of
+          // only go to asset and liability accounts. The fixed equity line of
           // initial balances is not checked.
-          const nameError = values.lines
-            .map((line, i) =>
-              initialBalances && i === last
-                ? undefined
-                : (accountNameError(
-                    line.account,
-                    initialBalances ? 'initial-balances' : values.txType,
-                    i === last,
-                    nameContext,
-                  ) ??
-                  (initialBalances
-                    ? initialBalanceAccountError(line.account, nameContext)
-                    : undefined)),
+          const editable = values.lines.filter((_line, i) => !isLocked(i));
+          const nameError = editable
+            .map(
+              (line) =>
+                accountNameError(
+                  line.account,
+                  initialBalances ? 'initial-balances' : line.dir,
+                  nameContext,
+                ) ??
+                (initialBalances
+                  ? initialBalanceAccountError(line.account, nameContext)
+                  : undefined),
             )
             .find((e) => e !== undefined);
-          if (values.lines.some((line) => line.account.trim() === '')) {
+          if (editable.some((line) => line.account.trim() === '')) {
             errors.lines = 'Choose an account for every line.';
           } else if (nameError) {
             errors.lines = nameError;
           } else if (initialBalances) {
-            if (values.lines.slice(0, -1).some((l) => !isAmount(l.amount))) {
+            if (editable.some((l) => !isAmount(l.amount))) {
               errors.lines = 'Enter the balance of every account.';
             }
-          } else if (values.lines.length > 2 && !errors.total) {
-            const balance = splitBalance(
-              values.total,
-              values.lines.slice(0, -1).map((l) => l.amount),
-            );
-            if (balance.state === 'over') {
-              errors.lines = `The split adds up to ${props.currencySymbol}${balance.diff.toFixed(2)} more than the total.`;
-            } else if (balance.state === 'left') {
-              errors.lines = `${props.currencySymbol}${balance.diff.toFixed(2)} of the total is not assigned to an account yet.`;
-            } else if (balance.state === 'invalid') {
-              errors.lines = 'Check the amounts of the split.';
-            }
+          } else if (balance.state === 'invalid') {
+            errors.lines = 'Check the amounts.';
+          } else if (balance.state === 'open') {
+            errors.lines = values.lines.every((l) => l.amount.trim() === '')
+              ? 'Enter the amount.'
+              : 'Leave at most one amount empty.';
+          } else if (balance.state === 'unbalanced') {
+            errors.lines = `The lines do not balance: ${imbalanceText(
+              balance,
+              props.currencySymbol,
+            )}.`;
           }
           return errors;
         }}
         onSubmit={async (submitted) => {
-          // Work on a copy: the amounts are completed for saving only.
+          const { amounts, kind } = analyse(submitted);
+          // Work on a copy. New accounts get their prefix's capitals
+          // (accountToSave).
           const values: Values = {
             ...submitted,
-            // New accounts get their prefix's capitals (accountToSave).
-            lines: submitted.lines.map((l) => ({
+            lines: submitted.lines.map((l, i) => ({
               ...l,
-              account: accountToSave(l.account, nameContext),
+              account: isLocked(i)
+                ? l.account
+                : accountToSave(l.account, nameContext),
             })),
           };
-          if (initialBalances) {
-            // The total of initial balances is the sum of the accounts.
-            values.total = sumAmounts(
-              values.lines.slice(0, -1).map((l) => l.amount),
-            ).toFixed(2);
-          }
-          const total = parseFloat(values.total);
-          const toLines = values.lines.slice(0, -1);
-          const fromLine = values.lines[values.lines.length - 1];
-          fromLine.amount = (-total).toFixed(2);
-          if (toLines.length === 1) {
-            // Without a split the single To line gets the whole amount.
-            toLines[0].amount = total.toFixed(2);
-          } else if (toLines.some((line) => line.amount === '')) {
-            // Lines without an amount share what is left.
-            calcPlaceholderExpenseLineAmount(values).map((amount) => {
-              toLines.forEach((line) => {
-                if (line.amount === '') {
-                  line.amount = amount;
-                }
-              });
-            });
-          }
+          // Every line with its amount as written to the file, in the file's
+          // order: incoming lines first, outgoing lines last. The equity line
+          // of initial balances comes last, as before.
+          const withAmounts = values.lines.map((line, i) => ({
+            line,
+            amount: amounts[i],
+          }));
+          const ordered = initialBalances
+            ? [...withAmounts.slice(1), withAmounts[0]]
+            : [
+                ...withAmounts.filter((l) => l.amount >= 0),
+                ...withAmounts.filter((l) => l.amount < 0),
+              ];
+          const expenselines: EnhancedExpenseLine[] = ordered.map(
+            ({ line, amount }) => ({
+              account: line.account,
+              dealiasedAccount: line.account,
+              amount,
+              reconcile: line.reconcile,
+              comment: line.comment.trim() || undefined,
+              currency: line.currency,
+            }),
+          );
 
           let localPayee = values.payee.trim();
-          if (values.txType === 'transfer' && localPayee === '') {
-            const accountNames = values.lines.map((line) =>
-              line.account.split(':').last(),
-            );
-            const to = accountNames.slice(0, -1).join(' and ');
-            const from = accountNames.last();
-            localPayee = `${from} to ${to}`;
+          if (kind === 'transfer' && localPayee === '') {
+            const names = (outgoing: boolean): string =>
+              withAmounts
+                .filter((l) => l.amount < 0 === outgoing)
+                .map((l) => l.line.account.split(':').last())
+                .join(' and ');
+            localPayee = `${names(true)} to ${names(false)}`;
           }
 
           // A file picked from the device is only written to the vault now, so
@@ -1042,10 +1024,6 @@ export const EditTransaction: React.FC<{
 
           const memo = getMemoFromComment(effectiveInitial.value.comment);
           const userTags = values.tag ? [values.tag] : [];
-
-          const expenselines = values.lines.map((line) =>
-            lineToEnhancedExpenseLine(line),
-          );
 
           // When the recurrence toggle is on, save a recurring transaction.
           if (values.recurring.enabled) {
@@ -1252,7 +1230,7 @@ export const EditTransaction: React.FC<{
             case 'clone':
               void props.updater.appendLedger(txStr).then(() => {
                 done();
-                // The first initial balances end the tutorial.
+                // The tutorial's last card follows saved initial balances.
                 if (initialBalances && isNew) {
                   props.updater.tutorial.initialBalancesSaved();
                 }
@@ -1272,152 +1250,89 @@ export const EditTransaction: React.FC<{
             formik.setFieldValue('recurring', recurring);
           };
           const lines = values.lines;
-          const fromIndex = lines.length - 1;
-          const toCount = lines.length - 1;
-          const multi = toCount > 1;
-          // Every To line has its own amount: in a split, and in initial
-          // balances (whose total is their sum).
-          const lineAmounts = multi || initialBalances;
-          // The type follows the accounts' full names (aliases resolved).
-          const accounts = lines.map((l) => resolve(l.account));
-          // A new account without an account prefix has no type, so it does
-          // not decide the type (and it is refused on saving).
-          const untyped = (account: string): boolean =>
-            accountNameError(account, 'transfer', false, nameContext) !==
-            undefined;
-          const derived =
-            initialBalances || lines.some((l) => untyped(l.account))
-              ? undefined
-              : accountsKind(accounts, accountType);
+          const { balance, amounts, flow, kind } = analyse(values);
+          const fill = balance.state === 'balanced' ? balance.fill : undefined;
           const showErrors = formik.submitCount > 0;
           const errors = formik.errors as ValueErrors;
-          const firstError =
-            errors.total || errors.payee || errors.lines || errors.date;
+          const firstError = errors.payee || errors.lines || errors.date;
+          const currency =
+            lines.find((l) => l.currency)?.currency ?? props.currencySymbol;
 
           // An account that is only an account prefix (e.g. "Expenses") may
           // be meant to have a subcategory. Shown once the field was left
           // (suggestion fields commit then), unless a transaction already
           // uses the account.
-          const subcategoryNote = accounts
+          const subcategoryNote = lines
+            .map((l) => resolve(l.account))
             .filter((a) => !props.txCache.accountUsage.has(a))
             .map((a) => subcategoryHint(a, prefixes))
             .find((note) => note !== undefined);
 
-          const kindNote =
-            derived && derived !== intent
-              ? kindExplanation(accounts, derived, accountType)
-              : undefined;
-
-          const balance =
-            multi && !initialBalances
-              ? splitBalance(
-                  values.total,
-                  lines.slice(0, -1).map((l) => l.amount),
-                )
-              : undefined;
-
-          const placeholderAmount = initialBalances
-            ? '0.00'
-            : multi
-              ? calcPlaceholderExpenseLineAmount(values).unwrapOr('')
-              : '';
-          const totalSum = sumAmounts(lines.slice(0, -1).map((l) => l.amount));
-          const totalCurrency =
-            lines.find((l) => l.currency)?.currency ?? props.currencySymbol;
-
-          const setKind = (kind: TransactionKind, byUser: boolean): void => {
-            if (kind !== values.txType) {
-              formik.setFieldValue('txType', kind);
-              if (!byUser) {
-                setPulse((p) => p + 1);
-              }
-            }
-          };
+          // Lines can be removed down to two (initial balances: the equity
+          // line and one account).
+          const removable = lines.length > 2;
 
           /*
-           * Enter moves on once the field holds a valid value: amount, payee,
-           * From, each To line (and its amount in a split), then the Add/Save
-           * button. With an invalid value it stays put.
+           * Enter moves on once the field holds a valid value: the payee,
+           * then each line's account and amount, then the Add/Save button.
+           * An amount the form fills in itself is skipped. With an invalid
+           * value it stays put.
            */
-          const afterToLine = (index: number): void => {
+          const afterLine = (index: number): void => {
             const next = lines[index + 1];
             focusSoon(() =>
-              index + 1 < toCount
-                ? lineInputs.current.get(next.id)
-                : submitRef.current,
+              next ? lineInputs.current.get(next.id) : submitRef.current,
             );
           };
-          const enterOnAccount = (
-            index: number,
-            isFrom: boolean,
-            value: string,
-          ): void => {
-            if (value.trim() === '') {
-              return;
-            }
-            if (isFrom) {
-              focusSoon(() => lineInputs.current.get(lines[0].id));
-            } else if (lineAmounts) {
-              focusSoon(() => lineAmountInputs.current.get(lines[index].id));
-            } else {
-              afterToLine(index);
-            }
+          // The line's amount is the one left to balance the others.
+          const filledIn = (index: number): boolean =>
+            !initialBalances &&
+            lines[index].amount.trim() === '' &&
+            lines.every((l, i) => i === index || l.amount.trim() !== '');
+
+          const touch = (): void => {
+            accountsTouched.current = true;
           };
 
-          const accountField = (
-            index: number,
-            isFrom: boolean,
-          ): JSX.Element => {
-            const sugg = accountSuggestions(
-              values.txType,
-              isFrom,
-              multi && !isFrom,
-            );
+          const accountField = (index: number): JSX.Element => {
             const line = lines[index];
             return (
               <Field
                 name={`lines.${index}.account`}
                 component={TextSuggest}
                 className="ledger-grow"
-                placeholder={accountPlaceholder(values.txType, isFrom)}
-                ariaLabel={isFrom ? 'From account' : 'To account'}
-                suggestions={sugg.primary}
-                otherSuggestions={initialBalances ? undefined : allAccounts}
+                placeholder={
+                  initialBalances
+                    ? 'Account'
+                    : line.dir === 'out'
+                      ? 'Outgoing account'
+                      : 'Incoming account'
+                }
+                ariaLabel={`${DIRECTION_NAME[line.dir]} account`}
+                suggestions={
+                  initialBalances ? assetsAndLiabilities : allAccounts
+                }
                 usage={props.txCache.accountUsage}
-                groupLabels={[sugg.label, 'Other accounts']}
                 inputRef={(el: HTMLInputElement | null) => {
                   if (el) {
                     lineInputs.current.set(line.id, el);
                   } else {
                     lineInputs.current.delete(line.id);
                   }
-                  if (isFrom) {
-                    fromRef.current = el;
+                }}
+                onEnter={(value: string) => {
+                  if (value.trim() === '') {
+                    return;
+                  }
+                  if (filledIn(index)) {
+                    afterLine(index);
+                  } else {
+                    focusSoon(() => lineAmountInputs.current.get(line.id));
                   }
                 }}
-                onEnter={(value: string) =>
-                  enterOnAccount(index, isFrom, value)
-                }
                 onSelectValue={(value: string) => {
                   if (value !== line.account) {
-                    accountsTouched.current = true;
-                  }
-                  if (initialBalances) {
-                    return;
-                  }
-                  // The type follows the accounts once they are complete.
-                  const nextAccounts = lines.map((l, i) =>
-                    i === index ? value : l.account,
-                  );
-                  if (nextAccounts.some(untyped)) {
-                    return;
-                  }
-                  const kind = accountsKind(
-                    nextAccounts.map(resolve),
-                    accountType,
-                  );
-                  if (kind) {
-                    setKind(kind, false);
+                    touch();
                   }
                 }}
                 preferAbove={inSheet}
@@ -1448,12 +1363,131 @@ export const EditTransaction: React.FC<{
             </div>
           );
 
+          /** The fixed equity line of initial balances: it balances the rest. */
+          const lockedRow = (index: number): JSX.Element => {
+            const line = lines[index];
+            const dir = directionOf(amounts[index]);
+            return (
+              <div
+                className="ledger-line-row is-locked"
+                data-dir={dir}
+                aria-label={`${line.account}, fixed`}
+                title="Initial balances are always booked against this account"
+              >
+                <span className="ledger-dir">
+                  <DirectionIcon dir={dir} />
+                </span>
+                <span className="ledger-locked-value ledger-grow">
+                  {line.account}
+                </span>
+                <span className="ledger-locked-value ledger-num">
+                  {Math.abs(amounts[index]).toFixed(2)}
+                </span>
+                <span className="ledger-lock-icon" aria-hidden="true">
+                  <LockIcon />
+                </span>
+              </div>
+            );
+          };
+
+          const lineRow = (index: number, remove: () => void): JSX.Element => {
+            const line = lines[index];
+            const other = otherDirection(line.dir);
+            return (
+              <div className="ledger-line-row" data-dir={line.dir}>
+                <button
+                  type="button"
+                  className={`ledger-dir${
+                    flip?.id === line.id ? ` is-switched-${flip.n % 2}` : ''
+                  }`}
+                  aria-label={`${DIRECTION_NAME[line.dir]}: ${
+                    DIRECTION_MEANING[line.dir]
+                  }. ${click} to make it ${DIRECTION_NAME[other].toLowerCase()}.`}
+                  onClick={() => {
+                    touch();
+                    formik.setFieldValue(`lines.${index}.dir`, other);
+                  }}
+                >
+                  <DirectionIcon dir={line.dir} />
+                </button>
+                <div className="ledger-field ledger-line">
+                  {accountField(index)}
+                </div>
+                <div className="ledger-field ledger-line-amount">
+                  <AmountInput
+                    ariaLabel={`Amount for ${line.account || 'this account'}`}
+                    placeholder={
+                      fill?.index === index
+                        ? fill.amount.toFixed(2)
+                        : initialBalances
+                          ? '0.00'
+                          : ''
+                    }
+                    value={line.amount}
+                    onChange={(v) => {
+                      touch();
+                      formik.setFieldValue(`lines.${index}.amount`, v);
+                    }}
+                    // A minus switches the line's direction; amounts never
+                    // keep a sign.
+                    onCommit={(v) => {
+                      if (v.startsWith('-')) {
+                        formik.setFieldValue(`lines.${index}`, {
+                          ...line,
+                          amount: v.slice(1),
+                          dir: other,
+                        });
+                        setFlip((f) => ({ id: line.id, n: (f?.n ?? 0) + 1 }));
+                      } else if (v !== line.amount) {
+                        formik.setFieldValue(`lines.${index}.amount`, v);
+                      }
+                    }}
+                    inputRef={(el) => {
+                      if (el) {
+                        lineAmountInputs.current.set(line.id, el);
+                      } else {
+                        lineAmountInputs.current.delete(line.id);
+                      }
+                    }}
+                    // Left empty, the line may balance the others. Initial
+                    // balances need an amount on every line.
+                    onEnter={() => {
+                      if (
+                        isAmount(line.amount) ||
+                        (line.amount.trim() === '' && !initialBalances)
+                      ) {
+                        afterLine(index);
+                      }
+                    }}
+                  />
+                </div>
+                {removable ? (
+                  <button
+                    type="button"
+                    className="ledger-line-remove"
+                    aria-label={`Remove ${line.account || 'this line'}`}
+                    title="Remove this line"
+                    onClick={() => {
+                      touch();
+                      remove();
+                    }}
+                  >
+                    <CloseIcon />
+                  </button>
+                ) : (
+                  // The last two lines cannot be removed.
+                  <span aria-hidden="true" />
+                )}
+              </div>
+            );
+          };
+
           const hasError = (key: keyof ValueErrors): string =>
             showErrors && errors[key] ? ' has-error' : '';
 
           return (
             <Form
-              className={`ledger-form-grid${lineAmounts ? ' is-multi' : ''}${
+              className={`ledger-form-grid${
                 initialBalances ? ' is-initial-balances' : ''
               }`}
               onKeyDown={(e) => {
@@ -1476,244 +1510,105 @@ export const EditTransaction: React.FC<{
                 onChange={props.onDirtyChange}
               />
 
-              {/* Row 1: type + amount, date. Initial balances show their
-                  total, the sum of the accounts, as text. */}
-              <div className="ledger-form-row ledger-form-amount-row">
-                {initialBalances ? (
-                  <div className="ledger-total-sum" aria-live="polite">
-                    <span className="ledger-total-sum-label">Total</span>
-                    <span className="ledger-total-sum-value">
-                      {totalCurrency}
-                      {totalSum.toFixed(2)}
-                    </span>
-                  </div>
-                ) : (
-                  <div
-                    // Two classes with the same animation, so each change of
-                    // the type restarts the highlight without re-creating the
-                    // field (which would take the focus away).
-                    className={`ledger-field ledger-amount ledger-kind-${values.txType}${
-                      pulse > 0 ? ` is-auto-${pulse % 2}` : ''
-                    }${hasError('total')}`}
-                  >
-                    <button
-                      type="button"
-                      className="ledger-kind-btn"
-                      title={`${kindName(values.txType)}: tap to switch between expense, income and transfer`}
-                      aria-label={`${kindName(values.txType)}. Switch type`}
-                      onClick={() => {
-                        const next = nextKind(intent);
-                        setIntent(next);
-                        autofillAccounts(formik, values.payee, next);
-                        // With complete accounts the type stays what they make
-                        // it; the note then says why.
-                        const fixed = accountsTouched.current
-                          ? derived
-                          : undefined;
-                        if (fixed && fixed !== next) {
-                          setPulse((p) => p + 1);
-                          setKind(fixed, false);
-                        } else {
-                          setKind(next, true);
-                        }
-                      }}
-                    >
-                      <KindSignIcon kind={values.txType} />
-                      <span className="ledger-kind-currency">
-                        {props.currencySymbol}
-                      </span>
-                    </button>
-                    <AmountInput
-                      inputRef={amountRef}
-                      className="ledger-total"
-                      ariaLabel="Amount"
-                      placeholder="0.00"
-                      value={values.total}
-                      onChange={(v) => formik.setFieldValue('total', v)}
-                      onEnter={() => {
-                        if (isAmount(values.total)) {
-                          focusSoon(() => payeeRef.current);
-                        }
-                      }}
-                    />
-                  </div>
-                )}
+              {/* Row 1: date and payee, the "title" of the transaction. */}
+              <div className="ledger-form-row ledger-form-top">
                 <div className={`ledger-field ledger-date${hasError('date')}`}>
                   <Field type="date" name="date" aria-label="Date" />
                 </div>
-              </div>
-
-              {/* Row 2: payee, the "title" of the transaction. */}
-              <div className={`ledger-field ledger-payee${hasError('payee')}`}>
-                <span className="ledger-payee-icon" aria-hidden="true">
-                  <StoreIcon />
-                </span>
-                <Field
-                  name="payee"
-                  component={TextSuggest}
-                  className="ledger-grow"
-                  placeholder={
-                    payeeRequired(values.txType)
-                      ? 'Payee'
-                      : 'Payee (optional for transfers)'
-                  }
-                  ariaLabel="Payee"
-                  preferAbove={inSheet}
-                  suggestions={props.txCache.payees}
-                  usage={props.txCache.payeeUsage}
-                  newValueLabel="New payee"
-                  onSelectValue={(payee: string) =>
-                    autofillAccounts(formik, payee.trim(), intent)
-                  }
-                  inputRef={(el: HTMLInputElement | null) => {
-                    payeeRef.current = el;
-                  }}
-                  onEnter={(payee: string) => {
-                    if (payee.trim() !== '' || !payeeRequired(values.txType)) {
-                      focusSoon(() =>
-                        initialBalances
-                          ? lineInputs.current.get(lines[0].id)
-                          : fromRef.current,
-                      );
+                <div
+                  className={`ledger-field ledger-payee ledger-grow${hasError('payee')}`}
+                >
+                  <span className="ledger-payee-icon" aria-hidden="true">
+                    <StoreIcon />
+                  </span>
+                  <Field
+                    name="payee"
+                    component={TextSuggest}
+                    className="ledger-grow"
+                    placeholder={
+                      payeeRequired(kind)
+                        ? 'Payee'
+                        : 'Payee (optional for transfers)'
                     }
-                  }}
-                />
+                    ariaLabel="Payee"
+                    preferAbove={inSheet}
+                    suggestions={props.txCache.payees}
+                    usage={props.txCache.payeeUsage}
+                    newValueLabel="New payee"
+                    onSelectValue={(payee: string) =>
+                      autofillAccounts(formik, payee.trim())
+                    }
+                    inputRef={(el: HTMLInputElement | null) => {
+                      payeeRef.current = el;
+                    }}
+                    onEnter={(payee: string) => {
+                      if (payee.trim() !== '' || !payeeRequired(kind)) {
+                        const first = lines.find((_l, i) => !isLocked(i));
+                        focusSoon(() =>
+                          first ? lineInputs.current.get(first.id) : null,
+                        );
+                      }
+                    }}
+                  />
+                </div>
               </div>
 
-              {/* Row 3: From, then one or more To lines. */}
+              {/* Row 2: the lines, outgoing and incoming. */}
               <FieldArray name="lines">
                 {(arrayHelpers) => (
-                  <div
-                    className={`ledger-accounts${lineAmounts ? ' is-multi' : ''}${hasError('lines')}`}
-                  >
-                    <div className="ledger-accounts-from">
-                      {initialBalances ? (
-                        // Initial balances are always booked against the
-                        // equity account.
-                        <div
-                          className="ledger-field ledger-line is-locked"
-                          aria-label={`From account: ${lines[fromIndex].account}, fixed`}
-                          title="Initial balances are always booked against this account"
-                        >
-                          <span className="ledger-pre">From</span>
-                          <span className="ledger-locked-value ledger-grow">
-                            {lines[fromIndex].account}
-                          </span>
-                          <span className="ledger-lock-icon" aria-hidden="true">
-                            <LockIcon />
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="ledger-field ledger-line">
-                          <span className="ledger-pre">From</span>
-                          {accountField(fromIndex, true)}
-                        </div>
-                      )}
-                      {memoShown.has(lines[fromIndex].id) ||
-                      lines[fromIndex].comment !== ''
-                        ? memoRow(fromIndex)
-                        : null}
-                    </div>
-                    <div className="ledger-accounts-to">
-                      {lines.slice(0, -1).map((line, i) => (
-                        <div className="ledger-line-group" key={line.id}>
-                          <div className="ledger-line-row">
-                            <div className="ledger-field ledger-line">
-                              <span className="ledger-pre">
-                                {i === 0 ? 'To' : ''}
-                              </span>
-                              {accountField(i, false)}
-                            </div>
-                            {lineAmounts ? (
-                              <>
-                                <div className="ledger-field ledger-line-amount">
-                                  <AmountInput
-                                    negative
-                                    ariaLabel={`Amount for ${line.account || 'this account'}`}
-                                    placeholder={placeholderAmount}
-                                    value={line.amount}
-                                    onChange={(v) =>
-                                      formik.setFieldValue(
-                                        `lines.${i}.amount`,
-                                        v,
-                                      )
-                                    }
-                                    inputRef={(el) => {
-                                      if (el) {
-                                        lineAmountInputs.current.set(
-                                          line.id,
-                                          el,
-                                        );
-                                      } else {
-                                        lineAmountInputs.current.delete(
-                                          line.id,
-                                        );
-                                      }
-                                    }}
-                                    // Left empty, the line shares what is
-                                    // left of the total. Initial balances
-                                    // need an amount on every line.
-                                    onEnter={() => {
-                                      if (
-                                        (line.amount === '' &&
-                                          !initialBalances) ||
-                                        isAmount(line.amount)
-                                      ) {
-                                        afterToLine(i);
-                                      }
-                                    }}
-                                  />
-                                </div>
-                                {multi ? (
-                                  <button
-                                    type="button"
-                                    className="ledger-line-remove"
-                                    aria-label={`Remove ${line.account || 'this line'}`}
-                                    title="Remove this account"
-                                    onClick={() => arrayHelpers.remove(i)}
-                                  >
-                                    <CloseIcon />
-                                  </button>
-                                ) : (
-                                  // The only account cannot be removed.
-                                  <span aria-hidden="true" />
-                                )}
-                              </>
-                            ) : null}
-                          </div>
-                          {showMemo(line) ? memoRow(i) : null}
-                        </div>
-                      ))}
-                      {/* Splitting always works the same way: add another
-                          account here. The balance shows once there are
-                          several. */}
-                      <div className="ledger-addrow">
-                        <button
-                          type="button"
-                          className="ledger-link-btn"
-                          onClick={() => addToLine(formik)}
-                        >
-                          <PlusIcon />
-                          Add account
-                        </button>
-                        {balance ? (
-                          <span
-                            className={`ledger-balance is-${balance.state}`}
-                          >
-                            {balance.state === 'balanced'
-                              ? 'balanced ✓'
-                              : balance.state === 'left'
-                                ? `${props.currencySymbol}${balance.diff.toFixed(2)} left`
-                                : balance.state === 'over'
-                                  ? `${props.currencySymbol}${balance.diff.toFixed(2)} over`
-                                  : ''}
-                          </span>
-                        ) : null}
+                  <div className={`ledger-accounts${hasError('lines')}`}>
+                    {lines.map((line, i) => (
+                      <div className="ledger-line-group" key={line.id}>
+                        {isLocked(i)
+                          ? lockedRow(i)
+                          : lineRow(i, () => arrayHelpers.remove(i))}
+                        {showMemo(line) ? memoRow(i) : null}
                       </div>
+                    ))}
+                    <div className="ledger-addrow">
+                      <button
+                        type="button"
+                        className="ledger-link-btn"
+                        onClick={() => addLine(formik)}
+                      >
+                        <PlusIcon />
+                        Add account
+                      </button>
+                      {balance.state === 'unbalanced' ? (
+                        <span className="ledger-balance is-unbalanced">
+                          {imbalanceText(balance, currency)}
+                        </span>
+                      ) : balance.state === 'balanced' &&
+                        !initialBalances &&
+                        lines.length > 2 ? (
+                        <span className="ledger-balance is-balanced">
+                          balanced ✓
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 )}
               </FieldArray>
+
+              {/* Row 3: the total, written as the lists write it (see
+                  moneyFlow). Initial balances total what the accounts hold
+                  together. Without a type yet it has no sign. */}
+              <div
+                className={`ledger-total-row ledger-kind-${
+                  initialBalances ? 'none' : (kind ?? 'none')
+                }`}
+                aria-live="polite"
+              >
+                <span className="ledger-total-label">Total</span>
+                <span className="ledger-total-value">
+                  {formatTotal(
+                    kind
+                      ? flow
+                      : { kind: 'transfer', total: Math.abs(flow.total) },
+                    currency,
+                  )}
+                </span>
+              </div>
 
               {subcategoryNote ? (
                 <div className="ledger-form-note" role="status">
@@ -1721,10 +1616,6 @@ export const EditTransaction: React.FC<{
                   <span>{subcategoryNote}</span>
                 </div>
               ) : null}
-
-              {/* Shown for a few seconds whenever the accounts overrule
-                  the chosen type (again). */}
-              <TimedNote text={kindNote} trigger={pulse} />
 
               {values.recurring.enabled ? (
                 <RecurringField
@@ -1828,11 +1719,11 @@ export const EditTransaction: React.FC<{
                       return;
                     }
                     setMemosOpen(true);
-                    // Focus the first empty To memo.
+                    // Focus the first empty memo.
                     window.setTimeout(() => {
                       const inputs = Array.from(
                         rootRef.current?.querySelectorAll<HTMLInputElement>(
-                          '.ledger-accounts-to .ledger-memo input',
+                          '.ledger-accounts .ledger-memo input',
                         ) ?? [],
                       );
                       (

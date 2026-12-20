@@ -1,9 +1,9 @@
 /*
 Transaction form (src/ui/EditTransaction.tsx)
 
-One page: [type|amount] [date] / payee / accounts box / chips / buttons. The
-form gets `is-wide` from its own width (not the window's), so the same rules
-work in the Add window, in a dashboard card and in a narrow sidebar.
+One page: [date] [payee] / lines box / total / chips / buttons. The form gets
+`is-wide` from its own width (not the window's), so the same rules work in the
+Add window, in a dashboard card and in a narrow sidebar.
 */
 
 .ledger-form {
@@ -160,108 +160,18 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   color: var(--text-muted);
 }
 
-/* Row 1: the type button sits inside the amount field. */
-.ledger-form .ledger-amount {
-  flex: 1 1 auto;
-  /* Room for a large amount (e.g. 123,456.78), but no wider: on a wide
-     screen the field would otherwise stretch across the whole form. */
-  max-width: 15em;
-}
-
-.ledger-form .ledger-kind-expense {
-  --ledger-kc: var(--color-red);
-}
-
-.ledger-form .ledger-kind-income {
-  --ledger-kc: var(--color-green);
-}
-
-.ledger-form .ledger-kind-transfer {
-  --ledger-kc: var(--text-muted);
-}
-
-.ledger-form .ledger-field button.ledger-kind-btn {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 46px;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-right: 1px solid color-mix(in srgb, var(--ledger-kc) 35%, transparent);
-  border-radius: 0;
-  background: color-mix(in srgb, var(--ledger-kc) 18%, transparent);
-  box-shadow: none;
-  color: var(--ledger-kc);
-  font-weight: 700;
-  font-size: var(--font-ui-medium);
-  cursor: pointer;
-}
-
-.ledger-form .ledger-kind-btn .ledger-kind-sign {
-  flex: none;
-}
-
-.ledger-form .ledger-kind-btn .ledger-kind-currency {
-  line-height: 1;
-}
-
-.ledger-form .ledger-field input.ledger-total {
-  font-size: 1.15em;
-  font-weight: 600;
-}
-
+/* Row 1: the date and the payee, the "title" of the transaction. */
 .ledger-form .ledger-date {
   flex: 0 0 auto;
+}
+
+.ledger-form .ledger-form-top .ledger-field {
+  height: calc(var(--ledger-row-h) + 4px);
 }
 
 .ledger-form .ledger-field.ledger-date input[type='date'] {
   width: auto;
   padding-right: 8px;
-}
-
-/* Replays the highlight when the type changes by itself. */
-.ledger-form .ledger-amount.is-auto-0 {
-  animation: ledger-kind-pulse-0 1.4s ease-out 2;
-}
-
-.ledger-form .ledger-amount.is-auto-1 {
-  animation: ledger-kind-pulse-1 1.4s ease-out 2;
-}
-
-@keyframes ledger-kind-pulse-0 {
-  from {
-    box-shadow: 0 0 0 0
-      color-mix(in srgb, var(--interactive-accent) 60%, transparent);
-  }
-  to {
-    box-shadow: 0 0 0 8px transparent;
-  }
-}
-
-@keyframes ledger-kind-pulse-1 {
-  from {
-    box-shadow: 0 0 0 0
-      color-mix(in srgb, var(--interactive-accent) 60%, transparent);
-  }
-  to {
-    box-shadow: 0 0 0 8px transparent;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ledger-form .ledger-amount.is-auto-0,
-  .ledger-form .ledger-amount.is-auto-1 {
-    animation: none;
-  }
-}
-
-/* Row 2: the payee is the title of the transaction. */
-.ledger-form .ledger-field.ledger-payee {
-  height: calc(var(--ledger-row-h) + 4px);
 }
 
 .ledger-form .ledger-payee-icon {
@@ -282,14 +192,19 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   font-weight: 400;
 }
 
-/* Row 3: one joined box with From and the To line(s). */
+/* Row 2: one joined box with a line per account. */
 .ledger-form .ledger-accounts {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  --ledger-row-h: 36px;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--ledger-radius);
   background: var(--background-modifier-form-field);
   overflow: hidden;
+}
+
+.ledger-form .ledger-accounts > * + * {
+  border-top: 1px solid var(--background-modifier-border);
 }
 
 .ledger-form .ledger-accounts .ledger-field {
@@ -302,38 +217,19 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   box-shadow: inset 0 0 0 2px var(--interactive-accent);
 }
 
-.ledger-form .ledger-accounts .ledger-field.ledger-line {
-  flex: 1 1 auto;
-}
-
 .ledger-form .ledger-accounts .ledger-field input[type='text'] {
   font-size: var(--font-ui-small);
 }
 
-.ledger-form .ledger-accounts-to {
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.ledger-form .ledger-accounts-to > * + * {
-  border-top: 1px solid var(--background-modifier-border);
-}
-
+/* A line: [direction] [account] [amount] [remove]. */
 .ledger-form .ledger-line-row {
-  display: flex;
-  align-items: stretch;
-}
-
-.ledger-form .ledger-accounts.is-multi {
-  --ledger-row-h: 36px;
-}
-
-.ledger-form .ledger-accounts.is-multi .ledger-line-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 5em 26px;
+  grid-template-columns: 36px minmax(0, 1fr) 5.5em 26px;
+  height: var(--ledger-row-h);
 }
 
-.ledger-form.is-wide .ledger-accounts.is-multi .ledger-line-row {
-  grid-template-columns: minmax(0, 1fr) 6em 28px;
+.ledger-form.is-wide .ledger-line-row {
+  grid-template-columns: 40px minmax(0, 1fr) 7em 28px;
 }
 
 .ledger-form .ledger-accounts .ledger-field.ledger-line-amount {
@@ -346,6 +242,83 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
 
 .ledger-form .ledger-field input::placeholder {
   color: var(--text-faint);
+}
+
+/* The direction icon: tapping it switches the line between outgoing and
+   incoming. */
+.ledger-form button.ledger-dir,
+.ledger-form span.ledger-dir {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-right: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: color-mix(
+    in srgb,
+    var(--text-normal) 6%,
+    var(--background-modifier-form-field)
+  );
+  box-shadow: none;
+  color: var(--text-normal);
+}
+
+.ledger-form button.ledger-dir {
+  cursor: pointer;
+}
+
+.ledger-form button.ledger-dir:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+@media (hover: hover) {
+  .ledger-form button.ledger-dir:hover {
+    color: var(--interactive-accent);
+    background: color-mix(
+      in srgb,
+      var(--text-normal) 10%,
+      var(--background-modifier-form-field)
+    );
+  }
+}
+
+/* Replays the highlight when a minus switched the line. */
+.ledger-form button.ledger-dir.is-switched-0 {
+  animation: ledger-dir-pulse-0 1.4s ease-out 2;
+}
+
+.ledger-form button.ledger-dir.is-switched-1 {
+  animation: ledger-dir-pulse-1 1.4s ease-out 2;
+}
+
+@keyframes ledger-dir-pulse-0 {
+  from {
+    box-shadow: inset 0 0 0 2px var(--interactive-accent);
+    color: var(--interactive-accent);
+  }
+  to {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+
+@keyframes ledger-dir-pulse-1 {
+  from {
+    box-shadow: inset 0 0 0 2px var(--interactive-accent);
+    color: var(--interactive-accent);
+  }
+  to {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ledger-form button.ledger-dir.is-switched-0,
+  .ledger-form button.ledger-dir.is-switched-1 {
+    animation: none;
+  }
 }
 
 .ledger-form button.ledger-line-remove {
@@ -369,6 +342,34 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   }
 }
 
+/* The fixed equity line of initial balances. */
+.ledger-form .ledger-line-row.is-locked {
+  background: color-mix(in srgb, var(--text-normal) 3%, transparent);
+}
+
+.ledger-form .ledger-locked-value {
+  display: block;
+  padding: 0 10px;
+  line-height: calc(var(--ledger-row-h) - 2px);
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ledger-form .ledger-locked-value.ledger-num {
+  padding: 0 8px;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+.ledger-form .ledger-lock-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+}
+
 /* A memo sits under its account line, smaller and set apart by a dashed rule. */
 .ledger-form .ledger-accounts .ledger-field.ledger-memo {
   height: 28px;
@@ -377,10 +378,15 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
 
 .ledger-form .ledger-memo .ledger-pre {
   justify-content: flex-end;
+  width: 36px;
   background: transparent;
   border-right: none;
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
+}
+
+.ledger-form.is-wide .ledger-memo .ledger-pre {
+  width: 40px;
 }
 
 .ledger-form .ledger-accounts .ledger-memo input[type='text'] {
@@ -393,6 +399,7 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   height: 30px;
   padding: 0 10px 0 6px;
   font-size: var(--font-ui-smaller);
@@ -413,34 +420,54 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   cursor: pointer;
 }
 
+.ledger-form .ledger-balance {
+  text-align: right;
+}
+
 .ledger-form .ledger-balance.is-balanced {
   color: var(--color-green);
 }
 
-.ledger-form .ledger-balance.is-left {
+.ledger-form .ledger-balance.is-unbalanced {
   color: var(--text-warning, var(--color-orange));
 }
 
-.ledger-form .ledger-balance.is-over {
-  color: var(--text-error);
+/* Row 3: the total, colored by the transaction's type. */
+.ledger-form .ledger-kind-expense {
+  --ledger-kc: var(--color-red);
 }
 
-/* Wide: From and To side by side; with a split, From is narrower. */
-.ledger-form.is-wide .ledger-accounts {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+.ledger-form .ledger-kind-income {
+  --ledger-kc: var(--color-green);
 }
 
-.ledger-form.is-wide .ledger-accounts.is-multi {
-  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr);
+.ledger-form .ledger-kind-transfer,
+.ledger-form .ledger-kind-none {
+  --ledger-kc: var(--text-muted);
 }
 
-.ledger-form.is-wide .ledger-accounts-to {
-  border-top: none;
-  border-left: 1px solid var(--background-modifier-border);
+.ledger-form .ledger-total-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 2px;
 }
 
-/* A short (i) note, e.g. when the accounts decide the type. It fades out
-   after a few seconds (src/ui/TimedNote.tsx). */
+.ledger-form .ledger-total-label {
+  flex: 1 1 auto;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.ledger-form .ledger-total-value {
+  font-size: 1.15em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ledger-kc);
+}
+
+/* A short (i) note, e.g. on a new account without a subcategory. It fades
+   out after a few seconds (src/ui/TimedNote.tsx). */
 .ledger-form-note {
   display: flex;
   align-items: flex-start;
@@ -466,52 +493,6 @@ work in the Add window, in a dashboard card and in a narrow sidebar.
   flex: none;
   margin-top: 1px;
   color: var(--interactive-accent);
-}
-
-/* Initial balances: the total is the sum of the accounts, shown as text
-   where the amount field usually is, and From is fixed. */
-.ledger-form .ledger-total-sum {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: baseline;
-  align-self: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0 2px;
-}
-
-.ledger-form .ledger-total-sum-label {
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-}
-
-.ledger-form .ledger-total-sum-value {
-  font-size: 1.15em;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.ledger-form .ledger-accounts .ledger-field.ledger-line.is-locked {
-  background: color-mix(in srgb, var(--text-normal) 3%, transparent);
-}
-
-.ledger-form .ledger-locked-value {
-  display: block;
-  padding: 0 10px;
-  line-height: calc(var(--ledger-row-h) - 2px);
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ledger-form .ledger-lock-icon {
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 10px;
-  color: var(--text-faint);
 }
 
 /* Row 4: extras as chips; dashed while unused, filled once set. */
@@ -784,8 +765,8 @@ src/modals.ts) so the sheet always sits right above it.
 
 /*
 Dashboard tour (src/ui/Tour.tsx). It sits above the Add window but below
-menus, suggestion lists and notices, so those still open over it. The
-backdrop lets clicks through: the user tries things out while it is shown.
+menus, suggestion lists and notices, so those still open over it. Its
+blocking layer takes the clicks outside what the step lets the user use.
 */
 
 .ledger-tour {
@@ -812,6 +793,17 @@ backdrop lets clicks through: the user tries things out while it is shown.
   fill: var(--ledger-tour-dim);
 }
 
+.ledger-tour .ledger-tour-block {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.ledger-tour .ledger-tour-block path {
+  fill: transparent;
+  pointer-events: fill;
+}
+
 .ledger-tour .ledger-tour-ring {
   position: absolute;
   border-radius: 8px;
@@ -832,6 +824,45 @@ backdrop lets clicks through: the user tries things out while it is shown.
   font-size: var(--font-ui-small);
   line-height: 1.45;
   pointer-events: auto;
+}
+
+/* The slim bar (see TourStep.whileTyping) opens up again when tapped. */
+.ledger-tour .ledger-tour-card.is-short {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.ledger-tour .ledger-tour-card.is-short .ledger-tour-head {
+  display: none;
+}
+
+.ledger-tour .ledger-tour-short {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ledger-tour .ledger-tour-short-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledger-tour .ledger-tour-expand {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.ledger-tour .ledger-tour-short .ledger-tour-example {
+  margin: 0;
+}
+
+.ledger-tour .ledger-tour-short-note {
+  margin-bottom: 4px;
+}
+
+.ledger-tour .ledger-tour-short-note:only-child {
+  margin-bottom: 0;
 }
 
 .ledger-tour .ledger-tour-head {
@@ -896,6 +927,102 @@ backdrop lets clicks through: the user tries things out while it is shown.
   color: var(--interactive-accent);
 }
 
+/* Account name examples, one per line. */
+.ledger-tour .ledger-tour-examples {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 0 8px 2px;
+}
+
+/* The form's direction icons, explained one per line. */
+.ledger-tour .ledger-tour-dir-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.ledger-tour .ledger-tour-dir {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  margin-top: -1px;
+  border-radius: 4px;
+  background: color-mix(
+    in srgb,
+    var(--text-normal) 6%,
+    var(--background-modifier-form-field)
+  );
+  color: var(--text-normal);
+}
+
+/* The example as entered, a small copy of the form's lines. */
+.ledger-tour .ledger-tour-example {
+  margin: 2px 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-modifier-form-field);
+  overflow: hidden;
+  font-size: var(--font-ui-smaller);
+}
+
+.ledger-tour .ledger-tour-example-payee {
+  padding: 4px 8px;
+  font-weight: var(--font-semibold);
+}
+
+.ledger-tour .ledger-tour-example-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  min-height: 26px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.ledger-tour .ledger-tour-example-row:first-child {
+  border-top: none;
+}
+
+.ledger-tour .ledger-tour-example-row .ledger-tour-dir {
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--background-modifier-border);
+}
+
+/* What is entered wrong in the form (the tour's slim bar). */
+.ledger-tour .ledger-tour-example .is-wrong {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px var(--text-error);
+}
+
+.ledger-tour .ledger-tour-example-row .ledger-tour-dir.is-wrong {
+  color: var(--text-error);
+}
+
+.ledger-tour .ledger-tour-example-account {
+  align-self: center;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ledger-tour .ledger-tour-example-amount {
+  align-self: center;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-tour .ledger-tour-example-amount.is-filled-in {
+  color: var(--text-faint);
+}
+
 /*
 Getting started: the example ledger's banner, the "Start your own ledger"
 dialog (modals.ts) and the empty ledger (LedgerDashboard.tsx,
@@ -924,6 +1051,54 @@ TransactionList.tsx).
 
 .ledger-example-banner button {
   flex: none;
+  margin: 0;
+}
+
+/* In the dashboard's place while accounts have no type
+   (UntypedAccountsPanel in LedgerDashboard.tsx). */
+.ledger-untyped-panel {
+  box-sizing: border-box;
+  max-width: 560px;
+  margin: 16px auto;
+  padding: 16px 18px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-orange) 40%, transparent);
+  border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--color-orange) 8%, transparent);
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+}
+
+.ledger-untyped-panel h3 {
+  margin: 0 0 10px;
+  font-size: var(--font-ui-large);
+}
+
+.ledger-untyped-panel p {
+  margin: 0 0 8px;
+}
+
+.ledger-untyped-panel ul {
+  margin: 0 0 4px;
+  padding-left: 20px;
+}
+
+.ledger-untyped-panel li {
+  margin: 0 0 3px;
+}
+
+.ledger-untyped-panel p.ledger-untyped-more {
+  color: var(--text-muted);
+}
+
+.ledger-untyped-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ledger-untyped-buttons button {
   margin: 0;
 }
 

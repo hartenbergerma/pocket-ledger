@@ -12,7 +12,7 @@ import { LedgerModifier } from '../file-interface';
 import { ledgerIsEmpty } from '../form-utils';
 import type { TransactionCache } from '../parser';
 import { ISettings } from '../settings';
-import { toggleSearchToken } from '../transaction-utils';
+import { toggleSearchToken, untypedAccounts } from '../transaction-utils';
 import { AccountsList } from './AccountsList';
 import { AccountVisualization } from './AccountVisualization';
 import { ChartSegment } from './chartInteraction';
@@ -68,6 +68,70 @@ const ExampleBanner: React.FC<{ onStart: () => void }> = ({
   </div>
 );
 
+/** hledger's manual on declaring account types, as the README links it. */
+const ACCOUNT_TYPES_DOC = 'https://hledger.org/hledger.html#account-types';
+
+/** How many accounts without a type the panel names. */
+const UNTYPED_SHOWN = 5;
+
+/**
+ * UntypedAccountsPanel takes the dashboard's place while accounts in the
+ * ledger file have no account type: without the types, the balances and the
+ * type of each transaction cannot be worked out. It names the most used of
+ * them and how to give them a type.
+ */
+const UntypedAccountsPanel: React.FC<{
+  accounts: string[];
+  onEditAsText?: () => void;
+  onOpenSettings?: () => void;
+}> = ({ accounts, onEditAsText, onOpenSettings }): JSX.Element => {
+  const more = accounts.length - UNTYPED_SHOWN;
+  return (
+    <div className="ledger-untyped-panel" role="region">
+      <h3>Accounts without a type</h3>
+      <p>
+        Some accounts in the ledger file have no account type. Pocket Ledger
+        needs the type of every account to show your balances and to tell
+        expenses, income and transfers apart.
+      </p>
+      <p>These accounts have no type:</p>
+      <ul>
+        {accounts.slice(0, UNTYPED_SHOWN).map((account) => (
+          <li key={account}>
+            <code>{account}</code>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? <p className="ledger-untyped-more">and {more} more</p> : null}
+      <p>
+        Set the <b>Account prefixes</b> in the settings to match their names, or
+        declare their types in the ledger file (advanced, see{' '}
+        <a
+          className="external-link"
+          href={ACCOUNT_TYPES_DOC}
+          target="_blank"
+          rel="noopener"
+        >
+          account types
+        </a>
+        ). The dashboard appears once every account has a type.
+      </p>
+      <div className="ledger-untyped-buttons">
+        {onEditAsText ? (
+          <button type="button" onClick={onEditAsText}>
+            Edit as text
+          </button>
+        ) : null}
+        {onOpenSettings ? (
+          <button type="button" className="mod-cta" onClick={onOpenSettings}>
+            Open settings
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
 /** ChartPlaceholder stands in for the chart while the ledger is empty. */
 const ChartPlaceholder = (): JSX.Element => (
   <div className="ledger-chart-placeholder">Your chart appears here</div>
@@ -80,9 +144,23 @@ export const LedgerDashboard: React.FC<{
   registerLeaveGuard?: (guard: LeaveGuard | null) => void;
   // The example banner's button (see ExampleBanner).
   onStartOwnLedger?: () => void;
+  // The buttons of the panel shown while accounts have no type (see
+  // UntypedAccountsPanel).
+  onEditAsText?: () => void;
+  onOpenSettings?: () => void;
 }> = (props): JSX.Element => {
   if (!props.txCache) {
     return <p>Loading...</p>;
+  }
+  const untyped = untypedAccounts(props.txCache);
+  if (untyped.length > 0) {
+    return (
+      <UntypedAccountsPanel
+        accounts={untyped}
+        onEditAsText={props.onEditAsText}
+        onOpenSettings={props.onOpenSettings}
+      />
+    );
   }
   const banner =
     props.txCache.isExample && props.onStartOwnLedger ? (

@@ -66,6 +66,23 @@ export const visibleBounds = (): VisibleBounds => {
 export const keyboardOpen = (): boolean =>
   keyboardHeight() > 0 || visibleBounds().bottom < fullHeight() - 50;
 
+/**
+ * TOUR_CARD_MOVED is sent to the document whenever the tour's card (see
+ * Tour.tsx) appears, moves or goes, so that suggestion lists can keep clear
+ * of it.
+ */
+export const TOUR_CARD_MOVED = 'ledger-tour-card-moved';
+
+/** Where the tour's card is on screen; null while none is shown. */
+export const tourCardRect = (): DOMRect | null => {
+  const card = activeDocument.querySelector<HTMLElement>('.ledger-tour-card');
+  if (!card || getComputedStyle(card).visibility === 'hidden') {
+    return null;
+  }
+  const r = card.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? r : null;
+};
+
 /** The nearest ancestor that scrolls vertically. */
 export const scrollParent = (el: HTMLElement): HTMLElement | null => {
   let node = el.parentElement;

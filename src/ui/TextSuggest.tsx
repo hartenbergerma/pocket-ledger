@@ -4,7 +4,12 @@ import {
   SuggestItem as Item,
   withTypedValue,
 } from './suggest-items';
-import { onVisibleAreaChange, visibleBounds } from './viewport';
+import {
+  onVisibleAreaChange,
+  TOUR_CARD_MOVED,
+  tourCardRect,
+  visibleBounds,
+} from './viewport';
 import { FieldProps } from 'formik';
 import Fuse from 'fuse.js';
 import React from 'react';
@@ -19,6 +24,8 @@ const MAX_LIST_HEIGHT = 240;
 // more room there.
 const MIN_ROOM_BELOW = 120;
 const MIN_LIST_WIDTH = 280;
+// The list keeps clear of the tour's card if it still has this much room.
+const MIN_ROOM_BESIDE_CARD = 90;
 
 /**
  * TextSuggest is a text field with a list of suggestions that filters as the
@@ -165,11 +172,6 @@ export const TextSuggest: React.FC<
     }
     const anchor = input.closest<HTMLElement>('.ledger-field') ?? input;
     const rect = anchor.getBoundingClientRect();
-    const bounds = visibleBounds();
-    const below = bounds.bottom - rect.bottom - 6;
-    const above = rect.top - bounds.top - 6;
-    list.style.maxHeight = `${MAX_LIST_HEIGHT}px`;
-    const natural = Math.min(list.scrollHeight, MAX_LIST_HEIGHT);
     const width = Math.min(
       Math.max(rect.width, MIN_LIST_WIDTH),
       window.innerWidth - 16,
@@ -178,6 +180,31 @@ export const TextSuggest: React.FC<
       8,
       Math.min(rect.left, window.innerWidth - width - 8),
     );
+    let bounds = visibleBounds();
+    // The tour's card says what to type: the list leaves it readable, unless
+    // that leaves the list too little room.
+    const card = tourCardRect();
+    if (card && card.left < left + width && card.right > left) {
+      const clear = {
+        top:
+          card.bottom <= rect.top
+            ? Math.max(bounds.top, card.bottom)
+            : bounds.top,
+        bottom:
+          card.top >= rect.bottom
+            ? Math.min(bounds.bottom, card.top)
+            : bounds.bottom,
+      };
+      const room =
+        Math.max(clear.bottom - rect.bottom, rect.top - clear.top) - 6;
+      if (room >= MIN_ROOM_BESIDE_CARD) {
+        bounds = clear;
+      }
+    }
+    const below = bounds.bottom - rect.bottom - 6;
+    const above = rect.top - bounds.top - 6;
+    list.style.maxHeight = `${MAX_LIST_HEIGHT}px`;
+    const natural = Math.min(list.scrollHeight, MAX_LIST_HEIGHT);
     list.style.width = `${width}px`;
     list.style.left = `${left}px`;
     const wanted = Math.min(natural, MIN_ROOM_BELOW);
@@ -208,9 +235,11 @@ export const TextSuggest: React.FC<
     const stop = onVisibleAreaChange(update);
     // Capture scrolls of any ancestor (the dashboard or the modal).
     window.addEventListener('scroll', update, true);
+    activeDocument.addEventListener(TOUR_CARD_MOVED, update);
     return () => {
       stop();
       window.removeEventListener('scroll', update, true);
+      activeDocument.removeEventListener(TOUR_CARD_MOVED, update);
     };
   }, [visible, position]);
 

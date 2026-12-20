@@ -80,13 +80,10 @@ account types, with these account prefixes by default:
 | `Income`       | Sources of income, such as salary                           | `Income:Salary`           |
 | `Expenses`     | Spending categories                                         | `Expenses:Food:Groceries` |
 
-Want to use other names? Set the **account prefixes** in the settings, or
-declare the account types in the ledger file 
+To add an account simply use it in a transaction and make sure that it starts with one of the configured account prefixes. Want to use other names? Set the **account prefixes** in the settings.
 
-A new account must start with one of the configured account prefixes, or have a declared type. However, accounts already in the ledger file are always accepted, so a ledger you paste can be edited as it is.
-To add an account simply use it in a transaction, 
 
-If you are already familiar with the ledger format you can also add accounts in the raw text file using an [account directive](https://hledger.org/2.0/hledger.html#account-directive). Account directives can be combined with with a `type:` tag, e.g. `account Spending  ; type: X` (see [account types](https://hledger.org/hledger.html#account-types)). 
+Note: If you are already familiar with the ledger format you can also add accounts in the raw text file using an [account directive](https://hledger.org/2.0/hledger.html#account-directive). Account directives can be combined with with a [`type:` tag](https://hledger.org/hledger.html#account-types), e.g. `account Spending  ; type: X`.
 Declared types take precedence over the account prefixes from the settings, and subaccounts inherit them.
 
 ## Commands
@@ -108,7 +105,7 @@ Switching back to reading view returns to the dashboard.
 - **Account prefixes**: the first part of the account names of each account
   type (default `Assets`, `Expenses`, `Income`, `Liabilities`); see
   [Setting up your accounts](#setting-up-your-accounts).
-- **Account name segments**: show account names in full, or only their last
+- **Account name segments**: show account names in full in the dashboard, or only their last
   parts (`Groceries` instead of `Expenses:Food:Groceries`).
 - **Holiday country**: whose public holidays count when a recurring
   transaction is configured to only occur on working days.

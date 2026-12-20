@@ -6,92 +6,98 @@ import type {
   TransactionCache,
 } from './parser';
 import type { ISettings } from './settings';
-import {
-  dealiasAccount,
-  isRecurringInstance,
-  kindFromAccounts,
-  TransactionKind,
-} from './transaction-utils';
+import { dealiasAccount, isRecurringInstance } from './transaction-utils';
 
 /**
  * Pure helpers for the add/edit transaction form (src/ui/EditTransaction.tsx).
  * They hold no React or Obsidian state so they can be unit tested.
  */
 
-const kindOrder: TransactionKind[] = ['expense', 'income', 'transfer'];
-
-/** nextKind is the type the type button switches to: expense → income → transfer → expense. */
-export const nextKind = (kind: TransactionKind): TransactionKind =>
-  kindOrder[(kindOrder.indexOf(kind) + 1) % kindOrder.length];
-
-export const kindName = (kind: TransactionKind): string =>
-  kind === 'expense' ? 'Expense' : kind === 'income' ? 'Income' : 'Transfer';
+/* ---------- Lines ---------- */
 
 /**
- * accountsKind returns the type the accounts make the transaction, or
- * undefined while any account is still empty (nothing to judge yet).
+ * The direction of a line in the form: money leaves its account (outgoing,
+ * a negative amount in the file) or arrives in it (incoming, positive).
  */
-export const accountsKind = (
-  accounts: string[],
-  accountType: AccountTypeLookup,
-): TransactionKind | undefined => {
-  if (accounts.length === 0 || accounts.some((a) => a.trim() === '')) {
-    return undefined;
-  }
-  return kindFromAccounts(accounts, accountType);
-};
+export type Direction = 'out' | 'in';
+
+/** otherDirection is what tapping a line's icon switches it to. */
+export const otherDirection = (dir: Direction): Direction =>
+  dir === 'out' ? 'in' : 'out';
+
+/** directionOf is the direction of an amount as written in the file. */
+export const directionOf = (amount: number): Direction =>
+  amount < 0 ? 'out' : 'in';
+
+/** signedAmount is a line's amount as written in the file. */
+export const signedAmount = (dir: Direction, amount: number): number =>
+  dir === 'out' ? -amount : amount;
 
 /**
- * kindExplanation is the one-line note shown when the accounts make the
- * transaction a different type than the one chosen with the type button. It
- * names the account that decides the type.
+ * FILL_FORM_EVENT is the event the tour sends to a form (its `.ledger-form`
+ * element) to fill in an example; its detail is a FormFill.
  */
-export const kindExplanation = (
-  accounts: string[],
-  kind: TransactionKind,
-  accountType: AccountTypeLookup,
-): string => {
-  if (kind === 'income') {
-    const account = accounts.find((a) => accountType(a) === 'income');
-    return `${account} is an income account, so this is saved as income.`;
-  }
-  if (kind === 'expense') {
-    const account = accounts.find((a) => accountType(a) === 'expense');
-    return `${account} is an expense account, so this is saved as an expense.`;
-  }
-  return 'Neither account is an income or expense account, so this is saved as a transfer.';
-};
+export const FILL_FORM_EVENT = 'ledger-fill-form';
 
-export type BalanceState = 'balanced' | 'left' | 'over' | 'invalid';
+export interface FormFill {
+  payee: string;
+  /** Amounts without a sign; an empty one is filled in by the form. */
+  lines: { dir: Direction; account: string; amount: string }[];
+}
 
 /**
- * splitBalance compares the amounts of the "To" lines of a split with the
- * total. Lines without an amount share whatever is left (see
- * calcPlaceholderExpenseLineAmount), so with empty lines the split only fails
- * when the filled lines already add up to more than the total.
+ * How the lines of the form balance:
+ * - open: two or more amounts are empty, so nothing can be filled in yet;
+ * - balanced: outgoing and incoming match, with `fill` the amount the one
+ *   empty line takes (if one is empty);
+ * - unbalanced: they do not, `more` says which side is larger, by `diff`;
+ * - invalid: an amount is not a number.
  */
-export const splitBalance = (
-  total: string,
-  amounts: string[],
-): { state: BalanceState; diff: number } => {
-  const totalNum = parseFloat(total);
-  const filled = amounts.filter((a) => a.trim() !== '');
-  if (
-    Number.isNaN(totalNum) ||
-    filled.some((a) => Number.isNaN(parseFloat(a)))
-  ) {
-    return { state: 'invalid', diff: 0 };
+export type LinesBalance =
+  | { state: 'open' }
+  | { state: 'balanced'; fill?: { index: number; amount: number } }
+  | { state: 'unbalanced'; more: Direction; diff: number }
+  | { state: 'invalid' };
+
+/**
+ * linesBalance compares the outgoing and the incoming amounts. The last
+ * empty amount balances the others. An amount typed with a minus counts for
+ * the other direction (the form switches the line when the field is left).
+ */
+export const linesBalance = (
+  lines: { dir: Direction; amount: string }[],
+): LinesBalance => {
+  const empty = lines
+    .map((line, index) => (line.amount.trim() === '' ? index : -1))
+    .filter((index) => index !== -1);
+  const typed = lines.filter((line) => line.amount.trim() !== '');
+  if (typed.some((line) => Number.isNaN(parseFloat(line.amount)))) {
+    return { state: 'invalid' };
   }
-  const assigned = filled.reduce((sum, a) => sum + parseFloat(a), 0);
-  const diff = roundCents(totalNum - assigned);
-  const hasEmpty = filled.length < amounts.length;
-  if (diff < 0) {
-    return { state: 'over', diff: -diff };
+  if (empty.length > 1) {
+    return { state: 'open' };
   }
-  if (diff > 0 && !hasEmpty) {
-    return { state: 'left', diff };
+  // Incoming minus outgoing.
+  const diff = roundCents(
+    typed.reduce(
+      (sum, line) => sum + signedAmount(line.dir, parseFloat(line.amount)),
+      0,
+    ),
+  );
+  if (empty.length === 1) {
+    const index = empty[0];
+    const amount = lines[index].dir === 'in' ? -diff : diff;
+    if (amount >= 0) {
+      return { state: 'balanced', fill: { index, amount } };
+    }
+  } else if (diff === 0) {
+    return { state: 'balanced' };
   }
-  return { state: 'balanced', diff: 0 };
+  return {
+    state: 'unbalanced',
+    more: diff > 0 ? 'in' : 'out',
+    diff: Math.abs(diff),
+  };
 };
 
 /**
@@ -206,50 +212,35 @@ export const resolveAccount = (
   ctx: AccountNameContext,
 ): string => dealiasAccount(accountToSave(typed, ctx), ctx.aliases);
 
-/** Which kind of form an account field is in, for the example in errors. */
-export type FormKind = TransactionKind | 'initial-balances';
+/** Which kind of line an account field is on, for the example in errors. */
+export type LineKind = Direction | 'initial-balances';
 
 /**
- * examplePrefix is the account prefix the account field usually holds: an
- * expense is paid from an asset to an expense account, income goes from an
- * income account to an asset, and the rest moves between assets.
+ * examplePrefix is the account prefix the account field usually holds: money
+ * usually leaves an asset (outgoing) and arrives in an expense account
+ * (incoming); initial balances are for assets.
  */
 export const examplePrefix = (
-  kind: FormKind,
-  isFrom: boolean,
+  kind: LineKind,
   prefixes: AccountPrefixes,
-): string => {
-  if (kind === 'expense') {
-    return isFrom ? prefixes.asset : prefixes.expense;
-  }
-  if (kind === 'income') {
-    return isFrom ? prefixes.income : prefixes.asset;
-  }
-  return prefixes.asset;
-};
+): string => (kind === 'in' ? prefixes.expense : prefixes.asset);
 
 /**
  * accountNameError explains why a typed account cannot be saved, or returns
- * undefined when it can. A new account must start with one of the account
- * prefixes set in the settings (or have a type declared in the file, or be
- * an equity account). Accounts already in the ledger, and the lines the form
- * opened with, are accepted as they are, so any ledger can be edited.
+ * undefined when it can: every account needs an account type, given by a
+ * declaration in the file or by one of the account prefixes set in the
+ * settings.
  */
 export const accountNameError = (
   typed: string,
-  kind: FormKind,
-  isFrom: boolean,
+  kind: LineKind,
   ctx: AccountNameContext,
 ): string | undefined => {
   const name = typed.trim();
-  if (name === '' || ctx.existing.has(name) || ctx.unchanged.has(name)) {
+  if (name === '' || ctx.accountType(resolveAccount(name, ctx)) !== 'unknown') {
     return undefined;
   }
-  const full = resolveAccount(name, ctx);
-  if (ctx.existing.has(full) || ctx.accountType(full) !== 'unknown') {
-    return undefined;
-  }
-  const prefix = examplePrefix(kind, isFrom, ctx.prefixes);
+  const prefix = examplePrefix(kind, ctx.prefixes);
   const example = prefix === '' ? '' : `, for example ${prefix}:${name}`;
   return `“${name}” does not match any of the account prefixes set in the settings. Start the name with one of them${example}.`;
 };
@@ -337,19 +328,21 @@ export const isInitialBalancesTransaction = (
     .length === 1;
 
 /**
- * equityLast moves the line with the equity account to the end, where the
- * form keeps its From line; the other lines keep their order.
+ * equityFirst moves the line with the equity account to the front, where the
+ * initial balances form keeps it; the other lines keep their order.
  */
-export const equityLast = <T>(
+export const equityFirst = <T>(
   lines: T[],
   isEquity: (line: T) => boolean,
-): T[] => [...lines.filter((l) => !isEquity(l)), ...lines.filter(isEquity)];
+): T[] => [...lines.filter(isEquity), ...lines.filter((l) => !isEquity(l))];
 
-/** sumAmounts adds up amount fields; empty or invalid ones count as 0. */
-export const sumAmounts = (amounts: string[]): number =>
-  roundCents(
-    amounts.reduce((sum, a) => {
-      const n = parseFloat(a);
-      return Number.isNaN(n) ? sum : sum + n;
-    }, 0),
-  );
+/**
+ * outgoingFirst sorts the lines of a transaction as the form shows them:
+ * outgoing lines first, then incoming ones, each in their file order.
+ */
+export const outgoingFirst = <T extends { dir: Direction }>(
+  lines: T[],
+): T[] => [
+  ...lines.filter((l) => l.dir === 'out'),
+  ...lines.filter((l) => l.dir === 'in'),
+];

@@ -10,10 +10,10 @@ import {
   formatComment,
   formatDisplayDate,
   formatTransaction,
-  getAccountsForPayee,
   getCurrency,
   getLinkFromComment,
   getMemoFromComment,
+  getPostingsForPayee,
   getTagsFromComment,
   getTotal,
   getTransactionKind,
@@ -21,6 +21,7 @@ import {
   getTransactionTag,
   makeAccountTree,
   matchesSearch,
+  moneyFlow,
   Node,
   parseSearchQuery,
   sanitizeTag,
@@ -31,6 +32,7 @@ import {
   sortAccountTree,
   sortTransactionsForDisplay,
   toggleSearchToken,
+  untypedAccounts,
   usageScores,
   usageWeight,
 } from '../src/transaction-utils';
@@ -38,6 +40,8 @@ import { assert } from 'console';
 import * as moment from 'moment';
 
 window.moment = moment;
+
+const defaultAccountType = parse('', settingsWithDefaults({})).accountType;
 
 const emptyBlock: FileBlock = {
   firstLine: -1,
@@ -170,8 +174,84 @@ describe('getTotal()', () => {
         ],
       },
     };
-    const result = getTotal(tx, '$');
+    const result = getTotal(tx, '$', defaultAccountType);
     expect(result).toEqual('$60.00');
+  });
+
+  // The total of an expense or income is how much the user's own (asset and
+  // liability) accounts change together; a transfer shows the amount moved.
+  const totalOf = (contents: string): string => {
+    const txCache = parse(contents, settingsWithDefaults({}));
+    expect(txCache.parsingErrors).toEqual([]);
+    return getTotal(txCache.transactions[0], '$', txCache.accountType);
+  };
+
+  test('an expense split with a friend counts only what the user spent', () => {
+    expect(
+      totalOf(`2026-12-01 Riverside Bistro
+    Expenses:Food:Restaurants    $30.00
+    Liabilities:Friends:Anna    $25.00
+    Assets:Cash    $-5.00
+    Assets:Checking`),
+    ).toEqual('−$30.00');
+  });
+
+  test('a purchase on a credit card is an expense of its amount', () => {
+    expect(
+      totalOf(`2026-12-01 Corner Grocery
+    Expenses:Food:Groceries    $64.20
+    Liabilities:Credit Card`),
+    ).toEqual('−$64.20');
+  });
+
+  test('a refund is income: money back from an expense account', () => {
+    expect(
+      totalOf(`2026-12-01 Corner Grocery
+    Assets:Checking    $20.00
+    Expenses:Food:Groceries`),
+    ).toEqual('+$20.00');
+  });
+
+  test('income is how much the own accounts gain', () => {
+    expect(
+      totalOf(`2026-12-01 Salary
+    Assets:Checking    $3000.00
+    Income:Salary`),
+    ).toEqual('+$3000.00');
+  });
+
+  test('a transfer between own accounts shows the amount moved', () => {
+    expect(
+      totalOf(`2026-12-01 Credit card payment
+    Liabilities:Credit Card    $180.00
+    Assets:Checking`),
+    ).toEqual('$180.00');
+    expect(
+      totalOf(`2026-12-01 Lent to Anna
+    Liabilities:Friends:Anna    $40.00
+    Liabilities:Credit Card`),
+    ).toEqual('$40.00');
+  });
+
+  test('initial balances total what the accounts hold together', () => {
+    expect(
+      totalOf(`2026-12-01 Initial balances
+    Assets:Checking    $2450.00
+    Liabilities:Credit Card    $-180.00
+    Equity:Opening Balances`),
+    ).toEqual('$2270.00');
+    expect(
+      totalOf(`2026-12-01 Initial balances
+    Assets:Checking    $300.00
+    Liabilities:Credit Card    $-800.00
+    Equity:Opening Balances`),
+    ).toEqual('−$500.00');
+    expect(
+      totalOf(`2026-12-01 Initial balances
+    Assets:Checking    $100.00
+    Liabilities:Credit Card    $-100.00
+    Equity:Opening Balances`),
+    ).toEqual('$0.00');
   });
 });
 
@@ -760,6 +840,81 @@ describe('filterTransactions', () => {
   });
 });
 
+describe('moneyFlow()', () => {
+  const flow = (
+    ...postings: [string, number][]
+  ): ReturnType<typeof moneyFlow> =>
+    moneyFlow(
+      postings.map(([account, amount]) => ({ account, amount })),
+      defaultAccountType,
+    );
+
+  test('money leaving the own accounts is an expense', () => {
+    expect(flow(['Expenses:Food', 20], ['Assets:Checking', -20])).toEqual({
+      kind: 'expense',
+      total: -20,
+    });
+    expect(
+      flow(
+        ['Assets:Checking', -50],
+        ['Assets:Cash', -5],
+        ['Expenses:Food:Restaurants', 30],
+        ['Liabilities:Friends:Anna', 25],
+      ),
+    ).toEqual({ kind: 'expense', total: -30 });
+  });
+
+  test('money arriving in the own accounts is income', () => {
+    expect(flow(['Assets:Checking', 500], ['Income:Salary', -500])).toEqual({
+      kind: 'income',
+      total: 500,
+    });
+    // A refund: money back from an expense account.
+    expect(flow(['Assets:Checking', 20], ['Expenses:Food', -20])).toEqual({
+      kind: 'income',
+      total: 20,
+    });
+  });
+
+  test('money moving between own accounts is a transfer of the amount moved', () => {
+    expect(flow(['Liabilities:Visa', 100], ['Assets:Checking', -100])).toEqual({
+      kind: 'transfer',
+      total: 100,
+    });
+  });
+
+  test('untypedAccounts() lists the accounts without a type, most used first', () => {
+    const txCache = parse(
+      `account Bank:Savings
+
+2026-12-01 Grocer
+    Spending:Groceries    $20.00
+    Bank:Checking
+
+2026-12-02 Grocer
+    Spending:Groceries    $15.00
+    Assets:Cash`,
+      settingsWithDefaults({}),
+    );
+    expect(untypedAccounts(txCache)).toEqual([
+      'Spending:Groceries',
+      'Bank:Checking',
+      'Bank:Savings',
+    ]);
+    expect(untypedAccounts(parse('', settingsWithDefaults({})))).toEqual([]);
+  });
+
+  test('initial balances are a transfer of what the accounts hold', () => {
+    expect(
+      flow(
+        ['Assets:Checking', 300],
+        ['Liabilities:Credit Card', -800],
+        ['Equity:Opening Balances', 500],
+      ),
+    ).toEqual({ kind: 'transfer', total: -500 });
+  });
+});
+
 describe('getTransactionKind()', () => {
   test('classifies by the account prefixes', () => {
     const contents = `2021-01-01 Grocer
@@ -782,7 +937,8 @@ describe('getTransactionKind()', () => {
   });
 
   test('declared account types take precedence over the prefixes', () => {
-    const contents = `account Ausgaben    ; type: X
+    const contents = `account Vermögen    ; type: A
+account Ausgaben    ; type: X
 account Einnahmen   ; type: R
 account Expenses:Side Hustle ; type: R
 
@@ -807,15 +963,23 @@ account Expenses:Side Hustle ; type: R
   });
 });
 
-describe('getAccountsForPayee()', () => {
-  const kindOf = (
-    kind: 'expense' | 'income' | 'transfer',
-  ): NonNullable<Parameters<typeof getAccountsForPayee>[2]> => ({
-    kind,
-    accountType: parse('', settingsWithDefaults({})).accountType,
+describe('getPostingsForPayee()', () => {
+  const accountsOf = (txs: EnhancedTransaction[], payee: string): string[] =>
+    getPostingsForPayee(txs, payee).map((p) => p.account);
+
+  test('Returns the accounts with their signed amounts', () => {
+    const contents = `2021-01-01 ACME
+    Expenses:Office    $20.00
+    Assets:Checking`;
+    const txCache = parse(contents, settingsWithDefaults({}));
+    expect(txCache.parsingErrors).toEqual([]);
+    expect(getPostingsForPayee(txCache.transactions, 'ACME')).toEqual([
+      { account: 'Expenses:Office', amount: 20 },
+      { account: 'Assets:Checking', amount: -20 },
+    ]);
   });
 
-  test('With a type, only transactions of that type are used', () => {
+  test('The most recent transaction wins, whatever its type', () => {
     const contents = `2021-01-01 ACME
     Expenses:Office    $20.00
     Assets:Checking
@@ -825,27 +989,10 @@ describe('getAccountsForPayee()', () => {
     Income:Consulting`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(
-      getAccountsForPayee(txCache.transactions, 'ACME', kindOf('expense')),
-    ).toEqual(['Expenses:Office', 'Assets:Checking']);
-    expect(
-      getAccountsForPayee(txCache.transactions, 'ACME', kindOf('income')),
-    ).toEqual(['Assets:Checking', 'Income:Consulting']);
-    // Without a type the most recent one wins, as before.
-    expect(getAccountsForPayee(txCache.transactions, 'ACME')).toEqual([
+    expect(accountsOf(txCache.transactions, 'ACME')).toEqual([
       'Assets:Checking',
       'Income:Consulting',
     ]);
-  });
-
-  test('With a type the payee was never used with, nothing is filled', () => {
-    const contents = `2021-01-01 ACME
-    Expenses:Office    $20.00
-    Assets:Checking`;
-    const txCache = parse(contents, settingsWithDefaults({}));
-    expect(
-      getAccountsForPayee(txCache.transactions, 'ACME', kindOf('transfer')),
-    ).toEqual([]);
   });
 
   test('When the payee has not been used before', () => {
@@ -854,7 +1001,7 @@ describe('getAccountsForPayee()', () => {
     Assets:Checking`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(getAccountsForPayee(txCache.transactions, 'Unknown')).toEqual([]);
+    expect(accountsOf(txCache.transactions, 'Unknown')).toEqual([]);
   });
 
   test('Returns the accounts in order for a simple transaction', () => {
@@ -863,7 +1010,7 @@ describe('getAccountsForPayee()', () => {
     Assets:Checking`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(getAccountsForPayee(txCache.transactions, 'Starbucks')).toEqual([
+    expect(accountsOf(txCache.transactions, 'Starbucks')).toEqual([
       'Expenses:Food:Coffee',
       'Assets:Checking',
     ]);
@@ -876,7 +1023,7 @@ describe('getAccountsForPayee()', () => {
     Liabilities:Loan    $-200.00`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(getAccountsForPayee(txCache.transactions, 'Paycheck')).toEqual([
+    expect(accountsOf(txCache.transactions, 'Paycheck')).toEqual([
       'Assets:Checking',
       'Income:Salary',
       'Liabilities:Loan',
@@ -893,7 +1040,7 @@ describe('getAccountsForPayee()', () => {
     Liabilities:Visa`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(getAccountsForPayee(txCache.transactions, 'Starbucks')).toEqual([
+    expect(accountsOf(txCache.transactions, 'Starbucks')).toEqual([
       'Expenses:Food:Coffee',
       'Liabilities:Visa',
     ]);
@@ -909,7 +1056,7 @@ describe('getAccountsForPayee()', () => {
     Assets:Checking`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(getAccountsForPayee(txCache.transactions, 'Starbucks')).toEqual([
+    expect(accountsOf(txCache.transactions, 'Starbucks')).toEqual([
       'Expenses:Food:Coffee',
       'Liabilities:Visa',
     ]);
@@ -924,7 +1071,7 @@ alias b=Assets:Banking
     b:Main`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
-    expect(getAccountsForPayee(txCache.transactions, 'Aliased')).toEqual([
+    expect(accountsOf(txCache.transactions, 'Aliased')).toEqual([
       'Expenses:Food',
       'Assets:Banking:Main',
     ]);

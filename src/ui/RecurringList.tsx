@@ -285,7 +285,7 @@ const useRecurringRows = (
           rt,
           dueDate,
           due: isDue(rt, today, country),
-          total: getTotal(tx, settings.currencySymbol),
+          total: getTotal(tx, settings.currencySymbol, txCache.accountType),
           kindClass: `ledger-kind-${kind}`,
           kindTitle: kindLabel(kind),
           from,

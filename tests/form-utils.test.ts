@@ -2,23 +2,24 @@ import {
   AccountNameContext,
   accountNameError,
   accountPrefixes,
-  accountsKind,
   accountToSave,
   correctPrefixCase,
-  equityLast,
+  Direction,
+  directionOf,
+  equityFirst,
   formatAmountInput,
-  FormKind,
   initialBalanceAccountError,
   isInitialBalancesTransaction,
-  kindExplanation,
   ledgerIsEmpty,
-  nextKind,
+  LineKind,
+  linesBalance,
   normalizeAmountInput,
+  otherDirection,
+  outgoingFirst,
   prefixSuggestions,
   resolveAccount,
-  splitBalance,
+  signedAmount,
   subcategoryHint,
-  sumAmounts,
 } from '../src/form-utils';
 import { parse } from '../src/parser';
 import { settingsWithDefaults } from '../src/settings';
@@ -26,140 +27,97 @@ import * as moment from 'moment';
 
 window.moment = moment;
 
-const { accountType } = parse('', settingsWithDefaults({}));
+describe('directions', () => {
+  test('a line switches between outgoing and incoming', () => {
+    expect(otherDirection('out')).toBe('in');
+    expect(otherDirection('in')).toBe('out');
+  });
 
-describe('nextKind()', () => {
-  test('cycles expense → income → transfer → expense', () => {
-    expect(nextKind('expense')).toBe('income');
-    expect(nextKind('income')).toBe('transfer');
-    expect(nextKind('transfer')).toBe('expense');
+  test('a negative amount in the file is outgoing', () => {
+    expect(directionOf(-5)).toBe('out');
+    expect(directionOf(5)).toBe('in');
+    expect(signedAmount('out', 5)).toBe(-5);
+    expect(signedAmount('in', 5)).toBe(5);
+  });
+
+  test('outgoingFirst() keeps the file order within each direction', () => {
+    const lines: { dir: Direction; n: number }[] = [
+      { dir: 'in', n: 1 },
+      { dir: 'out', n: 2 },
+      { dir: 'in', n: 3 },
+      { dir: 'out', n: 4 },
+    ];
+    expect(outgoingFirst(lines).map((l) => l.n)).toEqual([2, 4, 1, 3]);
   });
 });
 
-describe('accountsKind()', () => {
-  test('is undefined while an account is missing', () => {
-    expect(accountsKind([], accountType)).toBeUndefined();
-    expect(accountsKind(['Expenses:Food', ''], accountType)).toBeUndefined();
-    expect(accountsKind(['Expenses:Food', '  '], accountType)).toBeUndefined();
-  });
+describe('linesBalance()', () => {
+  const lines = (
+    ...l: [Direction, string][]
+  ): { dir: Direction; amount: string }[] =>
+    l.map(([dir, amount]) => ({ dir, amount }));
 
-  test('classifies complete account sets', () => {
+  test('the one empty amount balances the others', () => {
+    // The restaurant example: card and cash out, Anna's share in.
     expect(
-      accountsKind(['Expenses:Food', 'Assets:Checking'], accountType),
-    ).toBe('expense');
-    expect(
-      accountsKind(['Assets:Checking', 'Income:Salary'], accountType),
-    ).toBe('income');
-    expect(
-      accountsKind(['Assets:Savings', 'Assets:Checking'], accountType),
-    ).toBe('transfer');
-    // Paying off a credit card is a transfer.
-    expect(
-      accountsKind(['Liabilities:Visa', 'Assets:Checking'], accountType),
-    ).toBe('transfer');
-  });
-
-  test('only matches whole account segments', () => {
-    expect(
-      accountsKind(['ExpensesOther:Food', 'Assets:Checking'], accountType),
-    ).toBe('transfer');
-  });
-
-  test('declared account types take precedence over the prefixes', () => {
-    const declared = parse(
-      'account Ausgaben ; type: X\naccount Einnahmen ; type: R',
-      settingsWithDefaults({}),
-    ).accountType;
-    expect(accountsKind(['Ausgaben:Food', 'Assets:Checking'], declared)).toBe(
-      'expense',
-    );
-    expect(accountsKind(['Assets:Checking', 'Einnahmen'], declared)).toBe(
-      'income',
-    );
-    expect(
-      kindExplanation(
-        ['Ausgaben:Food', 'Assets:Checking'],
-        'expense',
-        declared,
+      linesBalance(
+        lines(['out', '50.00'], ['out', '5.00'], ['in', ''], ['in', '25.00']),
       ),
-    ).toBe(
-      'Ausgaben:Food is an expense account, so this is saved as an expense.',
-    );
-  });
-});
-
-describe('kindExplanation()', () => {
-  test('names the account that decides the type', () => {
-    expect(
-      kindExplanation(
-        ['Expenses:Food', 'Assets:Checking'],
-        'expense',
-        accountType,
-      ),
-    ).toBe(
-      'Expenses:Food is an expense account, so this is saved as an expense.',
-    );
-    expect(
-      kindExplanation(
-        ['Assets:Checking', 'Income:Salary'],
-        'income',
-        accountType,
-      ),
-    ).toBe('Income:Salary is an income account, so this is saved as income.');
-    expect(
-      kindExplanation(
-        ['Assets:Savings', 'Assets:Checking'],
-        'transfer',
-        accountType,
-      ),
-    ).toContain('saved as a transfer');
-  });
-});
-
-describe('splitBalance()', () => {
-  test('balanced when the filled amounts add up to the total', () => {
-    expect(splitBalance('68.40', ['52.10', '16.30'])).toEqual({
+    ).toEqual({ state: 'balanced', fill: { index: 2, amount: 30 } });
+    expect(linesBalance(lines(['out', ''], ['in', '12.50']))).toEqual({
       state: 'balanced',
-      diff: 0,
+      fill: { index: 0, amount: 12.5 },
     });
   });
 
-  test('empty lines take the rest, so they balance', () => {
-    expect(splitBalance('68.40', ['52.10', ''])).toEqual({
+  test('balanced when every amount is filled and they match', () => {
+    expect(
+      linesBalance(lines(['out', '68.40'], ['in', '52.10'], ['in', '16.30'])),
+    ).toEqual({ state: 'balanced' });
+  });
+
+  test('says which side is larger, and by how much', () => {
+    expect(linesBalance(lines(['out', '50.00'], ['in', '40.00']))).toEqual({
+      state: 'unbalanced',
+      more: 'out',
+      diff: 10,
+    });
+    expect(linesBalance(lines(['out', '50.00'], ['in', '60.00']))).toEqual({
+      state: 'unbalanced',
+      more: 'in',
+      diff: 10,
+    });
+    // The empty line cannot balance a larger side of its own direction.
+    expect(
+      linesBalance(lines(['out', '50.00'], ['in', ''], ['in', '60.00'])),
+    ).toEqual({ state: 'unbalanced', more: 'in', diff: 10 });
+  });
+
+  test('a minus counts for the other direction', () => {
+    expect(linesBalance(lines(['in', '-20.00'], ['in', '20.00']))).toEqual({
       state: 'balanced',
-      diff: 0,
-    });
-    expect(splitBalance('68.40', ['', ''])).toEqual({
-      state: 'balanced',
-      diff: 0,
     });
   });
 
-  test('reports what is left when every line is filled', () => {
-    expect(splitBalance('68.40', ['50.00', '10.00'])).toEqual({
-      state: 'left',
-      diff: 8.4,
+  test('is open with two or more empty amounts', () => {
+    expect(linesBalance(lines(['out', ''], ['in', '']))).toEqual({
+      state: 'open',
     });
-  });
-
-  test('reports what is over, with or without empty lines', () => {
-    expect(splitBalance('68.40', ['60.00', '10.00'])).toEqual({
-      state: 'over',
-      diff: 1.6,
-    });
-    expect(splitBalance('10.00', ['12.00', ''])).toEqual({
-      state: 'over',
-      diff: 2,
-    });
+    expect(
+      linesBalance(lines(['out', '5.00'], ['in', ''], ['in', ''])),
+    ).toEqual({ state: 'open' });
   });
 
   test('avoids floating point noise', () => {
-    expect(splitBalance('0.3', ['0.1', '0.2']).state).toBe('balanced');
+    expect(
+      linesBalance(lines(['out', '0.3'], ['in', '0.1'], ['in', '0.2'])).state,
+    ).toBe('balanced');
   });
 
-  test('is invalid without a usable total or with a bad amount', () => {
-    expect(splitBalance('', ['1.00', '']).state).toBe('invalid');
-    expect(splitBalance('10', ['abc', '']).state).toBe('invalid');
+  test('is invalid with an amount that is not a number', () => {
+    expect(linesBalance(lines(['out', 'abc'], ['in', ''])).state).toBe(
+      'invalid',
+    );
   });
 });
 
@@ -231,45 +189,38 @@ describe('account names', () => {
     expect(resolveAccount('c:Visa', ctx())).toBe('Liabilities:Credit:Visa');
   });
 
-  test('accountNameError() accepts accounts with a type or in the file', () => {
-    expect(accountNameError('Expenses:Pets', 'expense', false, ctx())).toBe(
+  test('accountNameError() accepts accounts with a type', () => {
+    expect(accountNameError('Expenses:Pets', 'in', ctx())).toBe(undefined);
+    expect(accountNameError('expenses:Pets', 'in', ctx())).toBe(undefined);
+    // An alias, a declared type and equity.
+    expect(accountNameError('c:Visa', 'out', ctx())).toBe(undefined);
+    expect(accountNameError('Ausgaben:Miete', 'in', ctx())).toBe(undefined);
+    expect(accountNameError('Equity:Adjustments', 'out', ctx())).toBe(
       undefined,
     );
-    expect(accountNameError('expenses:Pets', 'expense', false, ctx())).toBe(
-      undefined,
+  });
+
+  test('accountNameError() refuses an account without a type, even one in the file', () => {
+    expect(accountNameError('Brot', 'in', ctx())).toContain(
+      'does not match any of the account prefixes',
     );
-    // An alias, a declared type, equity, and an account already in the file.
-    expect(accountNameError('c:Visa', 'expense', true, ctx())).toBe(undefined);
-    expect(accountNameError('Ausgaben:Miete', 'expense', false, ctx())).toBe(
-      undefined,
-    );
-    expect(
-      accountNameError('Equity:Adjustments', 'transfer', true, ctx()),
-    ).toBe(undefined);
-    expect(accountNameError('Brot', 'expense', false, ctx())).toBe(undefined);
-    // A line as the form opened it.
-    expect(accountNameError('Kasse', 'expense', true, ctx(['Kasse']))).toBe(
-      undefined,
+    expect(accountNameError('Kasse', 'out', ctx(['Kasse']))).toContain(
+      'does not match any of the account prefixes',
     );
   });
 
   test('accountNameError() refuses a new account without a prefix', () => {
-    expect(accountNameError('Food', 'expense', false, ctx())).toBe(
+    expect(accountNameError('Food', 'in', ctx())).toBe(
       '“Food” does not match any of the account prefixes set in the settings. Start the name with one of them, for example Expenses:Food.',
     );
   });
 
-  test('the example follows the type and the field', () => {
-    const example = (kind: FormKind, isFrom: boolean): string | undefined =>
-      accountNameError('X', kind, isFrom, ctx())?.match(
-        /for example (.*)\.$/,
-      )?.[1];
-    expect(example('expense', true)).toBe('Assets:X');
-    expect(example('expense', false)).toBe('Expenses:X');
-    expect(example('income', true)).toBe('Income:X');
-    expect(example('income', false)).toBe('Assets:X');
-    expect(example('transfer', true)).toBe('Assets:X');
-    expect(example('initial-balances', false)).toBe('Assets:X');
+  test('the example follows the direction of the line', () => {
+    const example = (kind: LineKind): string | undefined =>
+      accountNameError('X', kind, ctx())?.match(/for example (.*)\.$/)?.[1];
+    expect(example('out')).toBe('Assets:X');
+    expect(example('in')).toBe('Expenses:X');
+    expect(example('initial-balances')).toBe('Assets:X');
   });
 
   test('initialBalanceAccountError() accepts assets and liabilities only', () => {
@@ -320,16 +271,12 @@ describe('initial balances', () => {
     expect(isInitialBalancesTransaction(two, txs.accountType)).toBe(false);
   });
 
-  test('equityLast() moves the equity line to the end', () => {
-    expect(equityLast(['E', 'a', 'b'], (l) => l === 'E')).toEqual([
+  test('equityFirst() moves the equity line to the front', () => {
+    expect(equityFirst(['a', 'b', 'E'], (l) => l === 'E')).toEqual([
+      'E',
       'a',
       'b',
-      'E',
     ]);
-  });
-
-  test('sumAmounts() counts empty and invalid fields as 0', () => {
-    expect(sumAmounts(['3200.00', '', '-420.5', '-'])).toBe(2779.5);
   });
 });
 

@@ -1,6 +1,17 @@
 import type { AccountPrefixes } from '../form-utils';
+import { Direction, FILL_FORM_EVENT, FormFill } from '../form-utils';
+import { DirectionIcon } from './DirectionIcon';
 import { InfoIcon } from './TimedNote';
 import { TourStep } from './Tour';
+import {
+  ExampleLine,
+  filledInAmount,
+  guide,
+  GuideFocus,
+  GuideForm,
+  Instruction,
+  LineErrors,
+} from './tutorial-guide';
 import { WorkspaceLeaf } from 'obsidian';
 import React from 'react';
 
@@ -35,6 +46,8 @@ export interface TutorialEnv {
   isExample: boolean;
   /** The account prefixes set in the settings, for the examples. */
   prefixes: AccountPrefixes;
+  /** The currency symbol set in the settings, for the example. */
+  currencySymbol: string;
 }
 
 const shown = (el: Element | null | undefined): el is HTMLElement =>
@@ -47,6 +60,186 @@ const TourNote: React.FC = ({ children }) => (
     <span>{children}</span>
   </p>
 );
+
+/** Phones only: the link that opens the form from the home screen. */
+const HomeScreenTip = (): JSX.Element => (
+  <TourNote>
+    A home screen shortcut to <code>obsidian://ledger</code> opens the form for
+    a new transaction directly.
+  </TourNote>
+);
+
+/** A direction icon as the form shows it, for the cards that explain it. */
+const DirBadge: React.FC<{ dir: Direction; wrong?: boolean }> = ({
+  dir,
+  wrong,
+}) => (
+  <span
+    className={`ledger-tour-dir${wrong ? ' is-wrong' : ''}`}
+    aria-hidden="true"
+  >
+    <DirectionIcon dir={dir} size={14} />
+  </span>
+);
+
+const wrongClass = (wrong: boolean | undefined): string =>
+  wrong ? ' is-wrong' : '';
+
+/**
+ * A line of the example as the form shows it once entered. An empty amount
+ * shows, faint, the amount the form fills in. The parts entered wrong in the
+ * form are outlined in red.
+ */
+const ExampleRow = ({
+  line,
+  filledIn,
+  wrong,
+}: {
+  line: ExampleLine;
+  filledIn: number;
+  wrong?: LineErrors;
+}): JSX.Element => (
+  <div className="ledger-tour-example-row">
+    <DirBadge dir={line.dir} wrong={wrong?.dir} />
+    <span
+      className={`ledger-tour-example-account${wrongClass(wrong?.account)}`}
+    >
+      {line.account}
+    </span>
+    <span
+      className={`ledger-tour-example-amount${
+        line.amount === '' ? ' is-filled-in' : ''
+      }${wrongClass(wrong?.amount)}`}
+    >
+      {line.amount === '' ? filledIn.toFixed(2) : line.amount}
+    </span>
+  </div>
+);
+
+/**
+ * GuideBar is the slim bar's content: the payee or the line to complete
+ * next, drawn as in the example, or what to do instead.
+ */
+const GuideBar = ({
+  instruction: ins,
+  filledIn,
+  click,
+}: {
+  instruction: Instruction | null;
+  filledIn: number;
+  click: string;
+}): JSX.Element | null => {
+  if (!ins) {
+    return null;
+  }
+  switch (ins.kind) {
+    case 'payee':
+      return (
+        <>
+          <div className="ledger-tour-short-note">Enter the payee:</div>
+          <div className="ledger-tour-example" aria-label="The payee to enter">
+            <div
+              className={`ledger-tour-example-payee${wrongClass(ins.wrong)}`}
+            >
+              {ins.value}
+            </div>
+          </div>
+        </>
+      );
+    case 'line': {
+      const from = ins.want.dir === 'out' ? 'incoming' : 'outgoing';
+      const to = ins.want.dir === 'out' ? 'outgoing' : 'incoming';
+      // The restaurant's amount is left empty: only its account to enter.
+      const enter = ins.want.amount === '' ? 'account' : 'account and amount';
+      const note =
+        ins.fix === 'dir'
+          ? `${click} the icon to switch the line from ${from} to ${to}:`
+          : ins.fix === 'amount' && ins.want.amount === ''
+            ? 'Leave the amount empty:'
+            : `Enter the ${ins.another ? 'next ' : ''}${enter}:`;
+      return (
+        <>
+          <div className="ledger-tour-short-note">{note}</div>
+          <div className="ledger-tour-example" aria-label="The line to enter">
+            <ExampleRow line={ins.want} filledIn={filledIn} wrong={ins.wrong} />
+          </div>
+        </>
+      );
+    }
+    case 'add-line':
+      return (
+        <>
+          <div className="ledger-tour-short-note">
+            {click} <b>Add account</b> for the next line:
+          </div>
+          <div className="ledger-tour-example" aria-label="The next line">
+            <ExampleRow line={ins.want} filledIn={filledIn} />
+          </div>
+        </>
+      );
+    case 'remove-line':
+      return (
+        <div className="ledger-tour-short-note">
+          Remove the extra line with the × at its end.
+        </div>
+      );
+  }
+};
+
+/** The amounts typed into the form's lines, read from the page. */
+interface ShownLine {
+  dir: string;
+  account: string;
+  amount: number;
+}
+
+const shownLines = (form: HTMLElement): ShownLine[] =>
+  Array.from(
+    form.querySelectorAll<HTMLElement>('.ledger-line-row[data-dir]'),
+  ).map((row) => ({
+    dir: row.dataset.dir ?? '',
+    account:
+      row.querySelector<HTMLInputElement>('.ledger-line input')?.value.trim() ??
+      '',
+    amount: parseFloat(
+      row.querySelector<HTMLInputElement>('.ledger-line-amount input')?.value ??
+        '',
+    ),
+  }));
+
+/** What the form holds and which of its fields has the focus. */
+const readForm = (
+  form: HTMLElement,
+): { state: GuideForm; focus: GuideFocus } => {
+  const rows = Array.from(
+    form.querySelectorAll<HTMLElement>('.ledger-line-row[data-dir]'),
+  );
+  const value = (el: Element | null): string =>
+    (el as HTMLInputElement | null)?.value ?? '';
+  const state: GuideForm = {
+    payee: value(form.querySelector('.ledger-payee input')),
+    lines: rows.map((row) => ({
+      dir: row.dataset.dir === 'in' ? 'in' : 'out',
+      account: value(row.querySelector('.ledger-line input')),
+      amount: value(row.querySelector('.ledger-line-amount input')),
+    })),
+  };
+  const active = form.doc.activeElement;
+  let focus: GuideFocus = null;
+  if (active && form.contains(active)) {
+    const row = active.closest<HTMLElement>('.ledger-line-row');
+    const line = row ? rows.indexOf(row) : -1;
+    if (active.closest('.ledger-payee')) {
+      focus = { field: 'payee' };
+    } else if (line !== -1) {
+      focus = {
+        field: active.closest('.ledger-line-amount') ? 'amount' : 'account',
+        line,
+      };
+    }
+  }
+  return { state, focus };
+};
 
 /**
  * readingToggle finds the view's "book" button, which switches the ledger file
@@ -111,7 +304,62 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
 
   const click = env.mobile ? 'Tap' : 'Click';
   const fileName = env.ledgerFile.split('/').pop() ?? env.ledgerFile;
-  const { asset, expense } = env.prefixes;
+  const { asset, liability, income, expense } = env.prefixes;
+  const cur = env.currencySymbol;
+
+  // The tour's example: dinner for two, paid by card with a tip in cash,
+  // half of it owed by a friend. The empty amount balances the others.
+  const example: FormFill = {
+    payee: 'Riverside Bistro',
+    lines: [
+      { dir: 'out', account: `${asset}:Checking`, amount: '50.00' },
+      { dir: 'out', account: `${asset}:Cash`, amount: '5.00' },
+      { dir: 'in', account: `${expense}:Food:Restaurants`, amount: '' },
+      { dir: 'in', account: `${liability}:Friends:Anna`, amount: '25.00' },
+    ],
+  };
+  // How the example looks once entered: the restaurant's amount is the one
+  // the form fills in.
+  const examplePreview = (
+    <div className="ledger-tour-example" aria-label="The example as entered">
+      <div className="ledger-tour-example-payee">{example.payee}</div>
+      {example.lines.map((line) => (
+        <ExampleRow
+          key={line.account}
+          line={line}
+          filledIn={filledInAmount(example)}
+        />
+      ))}
+    </div>
+  );
+  // The example is entered once its amounts are in, with any account names,
+  // and the lines balance.
+  const exampleEntered = (): boolean => {
+    const f = form();
+    if (!f) {
+      return false;
+    }
+    const payee = f.querySelector<HTMLInputElement>('.ledger-payee input');
+    const lines = shownLines(f);
+    const has = (dir: Direction, amount: number): boolean =>
+      lines.some((l) => l.dir === dir && l.amount === amount);
+    return (
+      (payee?.value.trim() ?? '') !== '' &&
+      lines.length >= 4 &&
+      lines.every((l) => l.account !== '') &&
+      has('out', 50) &&
+      has('out', 5) &&
+      has('in', 25) &&
+      f.querySelector('.ledger-balance.is-balanced') !== null
+    );
+  };
+  const fillForm = (fill: FormFill): void => {
+    form()?.dispatchEvent(
+      new CustomEvent<FormFill>(FILL_FORM_EVENT, { detail: fill }),
+    );
+  };
+  const isInitialBalancesForm = (): boolean =>
+    !!form()?.querySelector('.is-initial-balances');
 
   // The last card: on the example, where to start one's own ledger.
   const last: TourStep = env.isExample
@@ -119,6 +367,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
         id: 'explore',
         title: 'Explore the example',
         targets: () => inView('.ledger-example-banner .mod-cta'),
+        // Start your own ledger opens a window: the tour is over then.
+        doneWhen: () => doc().querySelector('.modal-container') !== null,
         body: (
           <>
             <p>
@@ -128,7 +378,11 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
             <p>
               When you are ready, {click.toLowerCase()}{' '}
               <b>Start your own ledger</b> to start from scratch or to paste an
-              existing ledger.
+              existing ledger file.
+            </p>
+            <p>
+              To see this tour again, run <b>Pocket Ledger: Start tutorial</b>{' '}
+              from the command palette.
             </p>
           </>
         ),
@@ -147,10 +401,6 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
               </ExternalLink>
               .
             </p>
-            <TourNote>
-              A home screen shortcut to <code>obsidian://ledger</code> opens the
-              form directly.
-            </TourNote>
           </>
         ),
       };
@@ -172,9 +422,13 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       id: 'accounts',
       title: 'Your accounts',
       applies: env.isDashboard,
+      // On phones the button opens the list of accounts below it.
       targets: () =>
         env.mobile
-          ? inView('.ledger-mobile-account-toggle')
+          ? [
+              ...inView('.ledger-mobile-account-toggle'),
+              ...inView('.ledger-account-list'),
+            ]
           : inView('.ledger-account-list'),
       body: env.mobile ? (
         <p>
@@ -210,8 +464,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       doneWhen: formOpen,
       body: (
         <p>
-          This button adds a transaction. {click} it to open the form; the tour
-          then explains each field.
+          This button adds a transaction. {click} it to open the{' '}
+          <b>Add to ledger</b> form.
         </p>
       ),
       action: {
@@ -220,42 +474,47 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       },
     },
     {
-      id: 'amount',
-      title: 'Amount and type',
+      id: 'date-and-payee',
+      title: 'Date and payee',
       applies: formOpen,
-      targets: inForm('.ledger-amount'),
+      targets: inForm('.ledger-form-top'),
+      // The step before moves on as soon as the form is open.
       noBack: true,
       body: (
         <p>
-          Enter the amount. The button in front of it is the type: − for an
-          expense, + for income, ⇄ for a transfer between your own accounts.{' '}
-          {click} it to change the type; it also follows the selected accounts.
+          Here you enter the transaction date and the payee or transaction name.
+          Pocket Ledger remembers which payees you used in the past and fills in
+          the account fields based on your last transaction with them.
         </p>
       ),
     },
     {
-      id: 'payee',
-      title: 'Payee',
-      applies: formOpen,
-      targets: inForm('.ledger-payee'),
-      body: (
-        <p>
-          Who was paid, or who paid you. For a payee used before, the accounts
-          of its last transaction are filled in.
-        </p>
-      ),
-    },
-    {
-      id: 'accounts-fields',
-      title: 'From and To',
+      id: 'outgoing-incoming',
+      title: 'Transaction Accounts',
       applies: formOpen,
       targets: inForm('.ledger-accounts'),
       body: (
-        <p>
-          From is the account the money comes from, such as a bank account or a
-          credit card. To is the account it goes to, such as an expense
-          category.
-        </p>
+        <>
+          <p>
+            Each line corresponds to an account and its outflow or inflow in
+            this transaction. The icon in front shows the direction:
+          </p>
+          <div className="ledger-tour-dir-item">
+            <DirBadge dir="out" />
+            <span>
+              <b>Outgoing:</b> an account the money comes from, such as a bank
+              account or a credit card.
+            </span>
+          </div>
+          <div className="ledger-tour-dir-item">
+            <DirBadge dir="in" />
+            <span>
+              <b>Incoming:</b> an account it goes to, such as an expense
+              category.
+            </span>
+          </div>
+          <p>{click} an icon to switch the type of its line.</p>
+        </>
       ),
     },
     {
@@ -268,25 +527,117 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
         <>
           <p>
             An account name starts with its account prefix, followed by more
-            specific names, separated by colons: <code>{asset}:Checking</code>,{' '}
-            <code>{expense}:Food:Groceries</code>.
+            specific names, separated by colons:
           </p>
+          <div className="ledger-tour-examples">
+            <code>{asset}:Checking</code>
+            <code>{expense}:Food:Groceries</code>
+          </div>
           <p>
             A new account must start with one of the four account prefixes set
-            in Pocket Ledger’s settings.
+            in Pocket Ledger’s settings (currently: <code>{asset}</code>,{' '}
+            <code>{liability}</code>, <code>{income}</code>,{' '}
+            <code>{expense}</code>).
           </p>
         </>
       ),
     },
     {
       id: 'extras',
-      title: 'Extras',
+      title: 'Optional extras',
       applies: formOpen,
       targets: inForm('.ledger-chips'),
+      // Only shown: the extras open fields and windows of their own.
+      usable: () => [],
       body: (
         <p>
-          Optional: a tag, a repeat schedule (for rent or a salary, for
-          example), a memo, or an attached receipt.
+          Add a tag, a repeat schedule, a memo, or attach a file or picture.
+        </p>
+      ),
+    },
+    {
+      id: 'example',
+      title: 'Transaction example',
+      // Initial balances have no payee or directions to try.
+      applies: () => formOpen() && !isInitialBalancesForm(),
+      targets: () => [
+        ...inForm('.ledger-form-top')(),
+        ...inForm('.ledger-accounts')(),
+      ],
+      doneWhen: exampleEntered,
+      // Back from the next card starts the example over.
+      onBackInto: () =>
+        fillForm({
+          payee: '',
+          lines: [
+            { dir: 'out', account: '', amount: '' },
+            { dir: 'in', account: '', amount: '' },
+          ],
+        }),
+      body: (
+        <>
+          <p>
+            Dinner for two: you paid a {cur}50.00 bill by card and left a {cur}
+            5.00 tip in cash. Your friend Anna owes you her half of the bill.
+          </p>
+          <p>
+            Enter the transaction yourself as shown below, or{' '}
+            {click.toLowerCase()} <b>Fill it in</b>.
+          </p>
+          {examplePreview}
+          <TourNote>
+            Leave the restaurant’s amount empty: the form fills it in.
+          </TourNote>
+        </>
+      ),
+      action: { label: 'Fill it in', run: () => fillForm(example) },
+      // On a phone, while typing: only what to enter next.
+      whileTyping: () => {
+        const f = form();
+        if (!f) {
+          return null;
+        }
+        const { state, focus } = readForm(f);
+        return (
+          <GuideBar
+            instruction={guide(example, state, focus)}
+            filledIn={filledInAmount(example)}
+            click={click}
+          />
+        );
+      },
+    },
+    {
+      id: 'balanced',
+      title: 'Balanced',
+      applies: () => formOpen() && !isInitialBalancesForm(),
+      targets: inForm('.ledger-accounts'),
+      // Only shown: the example stays as it is.
+      usable: () => [],
+      body: (
+        <>
+          <p>
+            In every transaction, the outgoing and the incoming amounts are
+            equal: here, {cur}55.00 each. The form then shows “balanced ✓”.
+          </p>
+          <p>
+            When one amount is left empty, the form fills it in with the
+            difference: the restaurant receives{' '}
+            {`${cur}55.00 − ${cur}25.00 = ${cur}30.00`}.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: 'total',
+      title: 'Total',
+      applies: () => formOpen() && !isInitialBalancesForm(),
+      targets: inForm('.ledger-total-row'),
+      body: (
+        <p>
+          You paid {cur}55.00, and Anna owes you {cur}25.00 of it. The dinner
+          therefore cost you {cur}30.00: this is the total of the transaction.
+          The minus sign marks it as an expense.
         </p>
       ),
     },
@@ -297,12 +648,16 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       targets: inForm('.ledger-form-actions'),
       body: (
         <p>
-          {click} Add to save the transaction to the ledger file, or Cancel to
-          close the form without saving.
+          {click} <b>Add</b> to save the transaction to the ledger file, or{' '}
+          <b>Cancel</b> to close the form without saving.
         </p>
       ),
       action: null,
-      hint: 'Add or Cancel to go on',
+      hint: (
+        <>
+          <b>Add</b> or <b>Cancel</b> to go on
+        </>
+      ),
     },
     {
       id: 'raw',
@@ -327,6 +682,11 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       targets: () => {
         const toggle = readingToggle();
         return toggle ? [toggle] : [];
+      },
+      // The file can be edited as well.
+      usable: () => {
+        const toggle = readingToggle();
+        return [...(toggle ? [toggle] : []), ...inView('.view-content')];
       },
       doneWhen: env.isDashboard,
       body: (
@@ -357,6 +717,8 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       title: 'From anywhere in Obsidian',
       // Beside the sidebar's buttons rather than over the dashboard.
       prefer: 'right',
+      // Only shown: the buttons open windows of their own.
+      usable: () => [],
       // Phones keep the sidebar's buttons in the navigation bar's menu.
       targets: () => {
         const menu = navbarMenu();
@@ -365,18 +727,22 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       body: () => {
         if (navbarMenu().length > 0) {
           return (
-            <p>
-              On your phone, the sidebar buttons are in this menu. Tap it to
-              find <b>{ADD_RIBBON_LABEL}</b> and <b>{DASHBOARD_RIBBON_LABEL}</b>
-              , from any note.
-            </p>
+            <>
+              <p>
+                On your phone, the sidebar buttons are in this menu. It contains{' '}
+                <b>{ADD_RIBBON_LABEL}</b> and <b>{DASHBOARD_RIBBON_LABEL}</b>,
+                available from any note.
+              </p>
+              <HomeScreenTip />
+            </>
           );
         }
         if (ribbonButtons().length > 0) {
           return (
             <p>
-              These buttons in the sidebar add a transaction and open this
-              dashboard, from any note.
+              Using these buttons in the sidebar you can open your dashboard, or
+              directly enter a transaction from any note in the sidebar add a
+              transaction, from any note.
             </p>
           );
         }
@@ -448,23 +814,42 @@ export const pasteSteps = (env: PasteEnv): TourStep[] => {
 
 /**
  * initialBalancesStep explains the initial balances form, which opens for the
- * first transaction of an empty ledger. It points at the To lines and Add
+ * first transaction of an empty ledger. It points at the lines and Add
  * account, and goes once Done (or the form) is closed.
  */
-export const initialBalancesStep = (form: HTMLElement): TourStep => ({
+export const initialBalancesStep = (
+  form: HTMLElement,
+  mobile: boolean,
+): TourStep => ({
   id: 'initial-balances',
   title: 'Add your accounts',
   applies: () => shown(form),
   targets: () => {
-    const to = form.querySelector<HTMLElement>('.ledger-accounts-to');
-    return shown(to) ? [to] : [];
+    const lines = form.querySelector<HTMLElement>('.ledger-accounts');
+    return shown(lines) ? [lines] : [];
   },
   body: (
     <>
       <p>
-        Under <b>To</b>, enter each account with its current balance. Use{' '}
-        <b>Add account</b> for every further account, and enter debts, such as a
-        credit card balance, as negative amounts.
+        Enter each account with its current balance. Use <b>Add account</b> for
+        every further account.
+      </p>
+      <div className="ledger-tour-dir-item">
+        <DirBadge dir="in" />
+        <span>
+          <b>Incoming:</b> money you have, such as the balance of a bank
+          account.
+        </span>
+      </div>
+      <div className="ledger-tour-dir-item">
+        <DirBadge dir="out" />
+        <span>
+          <b>Outgoing:</b> money you owe, such as a credit card balance.
+        </span>
+      </div>
+      <p>
+        {mobile ? 'Tap' : 'Click'} an icon to switch the type of its line, or
+        type the amount with a minus.
       </p>
       <p>You can edit these balances at any time.</p>
     </>
@@ -493,18 +878,16 @@ export const ledgerReadyStep = (doc: Document, mobile: boolean): TourStep => {
     id: 'ledger-ready',
     title: 'Your ledger is ready',
     targets: addButton,
+    // Over once the button has opened the form.
+    doneWhen: () =>
+      Array.from(doc.querySelectorAll<HTMLElement>('.ledger-form')).some(shown),
     body: (
       <>
         <p>
           Your initial balances have been saved. {mobile ? 'Tap' : 'Click'} the
           ledger button to add a transaction.
         </p>
-        {mobile ? (
-          <TourNote>
-            A home screen shortcut to <code>obsidian://ledger</code> opens the
-            form directly.
-          </TourNote>
-        ) : null}
+        {mobile ? <HomeScreenTip /> : null}
       </>
     ),
   };

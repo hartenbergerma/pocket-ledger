@@ -217,9 +217,11 @@ export const accountWithMemo = (
 
 /**
  * fromToLabels returns the "from" and "to" labels of a transaction's
- * postings (account names shortened as in accountWithMemo): the last posting is "from", the others are "to". With more than
- * two postings "to" reads "Multiple", followed by those postings' memos (if
- * any) in parentheses, separated by "; ".
+ * postings (account names shortened as in accountWithMemo): "from" are the
+ * outgoing postings (negative amounts), "to" the incoming ones. A side with
+ * several postings reads "Multiple", followed by those postings' memos (if
+ * any) in parentheses, separated by "; ". Without a negative amount the last
+ * posting is "from".
  */
 export const fromToLabels = (
   lines: EnhancedExpenseLine[],
@@ -228,18 +230,22 @@ export const fromToLabels = (
   if (lines.length === 0) {
     return { from: '', to: '' };
   }
-  const from = accountWithMemo(lines[lines.length - 1], segments);
-  if (lines.length === 2) {
-    return { from, to: accountWithMemo(lines[0], segments) };
-  }
-  const memos = lines
-    .slice(0, -1)
-    .map((line) => line.comment?.trim())
-    .filter((memo): memo is string => !!memo);
-  return {
-    from,
-    to: memos.length > 0 ? `Multiple (${memos.join('; ')})` : 'Multiple',
+  const outgoing = lines.filter((line) => line.amount < 0);
+  const from = outgoing.length > 0 ? outgoing : lines.slice(-1);
+  const to = lines.filter((line) => !from.includes(line));
+  const label = (side: EnhancedExpenseLine[]): string => {
+    if (side.length === 1) {
+      return accountWithMemo(side[0], segments);
+    }
+    if (side.length === 0) {
+      return '';
+    }
+    const memos = side
+      .map((line) => line.comment?.trim())
+      .filter((memo): memo is string => !!memo);
+    return memos.length > 0 ? `Multiple (${memos.join('; ')})` : 'Multiple';
   };
+  return { from: label(from), to: label(to) };
 };
 
 /**
