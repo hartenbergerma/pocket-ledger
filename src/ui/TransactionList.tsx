@@ -26,6 +26,7 @@ import {
   sortTransactionsForDisplay,
 } from '../transaction-utils';
 import {
+  AccountsText,
   CARD_GAP,
   cardEditProps,
   CardFormTitle,
@@ -109,7 +110,7 @@ interface TxParts {
   title: string;
   payee: JSX.Element;
   date: JSX.Element;
-  accounts: (inline: boolean) => JSX.Element;
+  accounts: (inline: boolean, measuring?: boolean) => JSX.Element;
   total: JSX.Element;
 }
 
@@ -129,10 +130,7 @@ const txParts = (
   const nonCommentLines = tx.value.expenselines.filter(
     (line): line is EnhancedExpenseLine => 'account' in line,
   );
-  const { from, to } = fromToLabels(
-    nonCommentLines,
-    settings.accountNameSegments,
-  );
+  const labels = fromToLabels(nonCommentLines, settings.accountNameSegments);
   const tags = getVisibleTransactionTags(tx);
   const link = getTransactionLink(tx);
   const kind = getTransactionKind(tx, accountType);
@@ -179,16 +177,13 @@ const txParts = (
         {formatDisplayDate(tx.value.date)}
       </span>
     ),
-    accounts: (inline: boolean) => (
-      <span
-        className={`ledger-card-text ledger-card-accounts${
-          inline ? ' is-inline' : ''
-        }`}
-        data-measure="accounts"
-      >
-        <span>{from} ➜</span>
-        <span>{to}</span>
-      </span>
+    accounts: (inline: boolean, measuring?: boolean) => (
+      <AccountsText
+        labels={labels}
+        inline={inline}
+        measuring={measuring}
+        measureAs="accounts"
+      />
     ),
     total: (
       <span className="ledger-card-total" data-measure="total">
@@ -377,7 +372,7 @@ export const TransactionList: React.FC<{
             <div key={txKey(tx)} className={parts.className}>
               {parts.date}
               {parts.payee}
-              {parts.accounts(true)}
+              {parts.accounts(true, true)}
               {parts.total}
             </div>
           );
