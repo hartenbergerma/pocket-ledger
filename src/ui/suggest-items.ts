@@ -113,9 +113,9 @@ export const withTypedValue = (
  * with the text (the most used, as the list is ranked), and only if none does
  * the new value.
  *
- * With `preferExisting` (accounts, which are nearly always existing ones) the
- * new value is highlighted only when nothing matches the text, not even
- * fuzzily; otherwise the best match is, and in an empty field the most used.
+ * With `preferExisting` (accounts, where a typo must not add a new one) the
+ * best match is highlighted whenever there is one, even a fuzzy one (in an
+ * empty field the most used), and the new value only without any match.
  */
 export const defaultIndex = (
   items: SuggestItem[],

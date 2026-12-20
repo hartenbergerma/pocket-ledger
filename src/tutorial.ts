@@ -282,6 +282,12 @@ export class Tutorial {
       isExample,
       prefixes: accountPrefixes(settings),
       currencySymbol: settings.currencySymbol,
+      hasAccount: (account) => {
+        const name = account.toLocaleLowerCase();
+        return (this.plugin.txCache?.accounts ?? []).some(
+          (a) => a.toLocaleLowerCase() === name,
+        );
+      },
     });
     this.run(steps, leaf.view.containerEl.doc, leaf, this.endPartOne, true);
   }

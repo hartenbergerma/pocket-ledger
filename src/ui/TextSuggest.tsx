@@ -67,10 +67,10 @@ export const TextSuggest: React.FC<
      */
     newValueLabel?: string;
     /**
-     * preferExisting highlights the new value only when no suggestion matches
-     * the typed text, not even fuzzily; otherwise the best match is, and in an
-     * empty field the most used (used for accounts, which are nearly always
-     * existing).
+     * preferExisting highlights the best match whenever there is one, even a
+     * fuzzy one (in an empty field the most used), so Enter does not add a
+     * typo as a new value; the new value only without any match. Used for
+     * accounts.
      */
     preferExisting?: boolean;
 

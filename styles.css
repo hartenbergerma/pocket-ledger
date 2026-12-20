@@ -240,6 +240,16 @@ Add window, in a dashboard card and in a narrow sidebar.
   padding: 0 8px;
 }
 
+/* The amount's × (see AmountInput): narrower than the account's, the
+   column has little room. */
+.ledger-form .ledger-field.ledger-line-amount .ledger-amount-clear {
+  width: 22px;
+}
+
+.ledger-form .ledger-field.ledger-line-amount input.is-clearable {
+  padding-right: 0;
+}
+
 .ledger-form .ledger-field input::placeholder {
   color: var(--text-faint);
 }
@@ -285,31 +295,34 @@ Add window, in a dashboard card and in a narrow sidebar.
   }
 }
 
-/* Replays the highlight when a minus switched the line. */
+/* Highlights the line's icon once when a minus switched the line: it holds
+   for a moment, then fades. Two names, so that the next switch replays it. */
 .ledger-form button.ledger-dir.is-switched-0 {
-  animation: ledger-dir-pulse-0 1.4s ease-out 2;
+  animation: ledger-dir-pulse-0 2.4s ease-out;
 }
 
 .ledger-form button.ledger-dir.is-switched-1 {
-  animation: ledger-dir-pulse-1 1.4s ease-out 2;
+  animation: ledger-dir-pulse-1 2.4s ease-out;
 }
 
 @keyframes ledger-dir-pulse-0 {
-  from {
+  0%,
+  40% {
     box-shadow: inset 0 0 0 2px var(--interactive-accent);
     color: var(--interactive-accent);
   }
-  to {
+  100% {
     box-shadow: inset 0 0 0 2px transparent;
   }
 }
 
 @keyframes ledger-dir-pulse-1 {
-  from {
+  0%,
+  40% {
     box-shadow: inset 0 0 0 2px var(--interactive-accent);
     color: var(--interactive-accent);
   }
-  to {
+  100% {
     box-shadow: inset 0 0 0 2px transparent;
   }
 }
@@ -865,6 +878,21 @@ blocking layer takes the clicks outside what the step lets the user use.
   margin-bottom: 0;
 }
 
+/* The directions, explained in the slim bar. */
+.ledger-tour .ledger-tour-short .ledger-tour-dir-item {
+  align-items: center;
+  margin: 0 0 4px;
+}
+
+.ledger-tour .ledger-tour-short .ledger-tour-dir-item:last-child {
+  margin-bottom: 0;
+}
+
+/* A note below the example line (e.g. how to add a new account). */
+.ledger-tour .ledger-tour-short-note.is-after {
+  margin: 4px 0 0;
+}
+
 .ledger-tour .ledger-tour-head {
   display: flex;
   align-items: center;
@@ -888,7 +916,8 @@ blocking layer takes the clicks outside what the step lets the user use.
   margin: 0 0 6px;
 }
 
-.ledger-tour .ledger-tour-body code {
+.ledger-tour .ledger-tour-body code,
+.ledger-tour .ledger-tour-short code {
   padding: 1px 4px;
   border-radius: var(--radius-s);
   background: var(--code-background);

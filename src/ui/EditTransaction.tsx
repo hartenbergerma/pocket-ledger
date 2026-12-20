@@ -291,7 +291,8 @@ const TrashIcon = (): JSX.Element => (
 /**
  * AmountInput is a plain text field for money: it accepts a decimal comma and
  * tidies the value to two decimals when it loses focus (`onCommit` then gets
- * the tidied value instead of `onChange`).
+ * the tidied value instead of `onChange`). While it has the focus and holds
+ * an amount, a × clears it, as in the account fields.
  *
  * A minus may be typed to switch a line's direction. The decimal keypad of
  * iPhones and iPads has neither a minus nor an Enter key, so there the field
@@ -304,35 +305,66 @@ const AmountInput: React.FC<{
   placeholder?: string;
   ariaLabel: string;
   className?: string;
-  inputRef?: React.Ref<HTMLInputElement>;
+  inputRef?: (el: HTMLInputElement | null) => void;
   // Called for Enter (without Ctrl/Cmd) instead of submitting the form.
   onEnter?: () => void;
-}> = (props): JSX.Element => (
-  <input
-    ref={props.inputRef}
-    type="text"
-    inputMode={Platform.isIosApp ? 'text' : 'decimal'}
-    autoCorrect="off"
-    autoCapitalize="off"
-    spellCheck={false}
-    enterKeyHint="next"
-    autoComplete="off"
-    className={`ledger-num${props.className ? ` ${props.className}` : ''}`}
-    value={props.value}
-    placeholder={props.placeholder}
-    aria-label={props.ariaLabel}
-    onChange={(e) => props.onChange(normalizeAmountInput(e.target.value))}
-    onBlur={() =>
-      (props.onCommit ?? props.onChange)(formatAmountInput(props.value))
-    }
-    onKeyDown={(e) => {
-      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && props.onEnter) {
-        e.preventDefault();
-        props.onEnter();
-      }
-    }}
-  />
-);
+}> = (props): JSX.Element => {
+  const [focused, setFocused] = React.useState(false);
+  const input = React.useRef<HTMLInputElement | null>(null);
+  const clearable = focused && props.value !== '';
+  return (
+    <>
+      <input
+        ref={(el) => {
+          input.current = el;
+          props.inputRef?.(el);
+        }}
+        type="text"
+        inputMode={Platform.isIosApp ? 'text' : 'decimal'}
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        enterKeyHint="next"
+        autoComplete="off"
+        className={`ledger-num${props.className ? ` ${props.className}` : ''}${
+          clearable ? ' is-clearable' : ''
+        }`}
+        value={props.value}
+        placeholder={props.placeholder}
+        aria-label={props.ariaLabel}
+        onChange={(e) => props.onChange(normalizeAmountInput(e.target.value))}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          (props.onCommit ?? props.onChange)(formatAmountInput(props.value));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && props.onEnter) {
+            e.preventDefault();
+            props.onEnter();
+          }
+        }}
+      />
+      {clearable ? (
+        <span
+          className="ledger-suggest-clear ledger-amount-clear"
+          aria-label="Clear"
+          role="button"
+          // As in TextSuggest: the field keeps the focus, and the clear
+          // happens on click so that it works with mouse and touch.
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            props.onChange('');
+            input.current?.focus();
+          }}
+        >
+          ×
+        </span>
+      ) : null}
+    </>
+  );
+};
 
 const saveShortcut = Platform.isMacOS ? '⌘↵' : 'Ctrl+Enter';
 

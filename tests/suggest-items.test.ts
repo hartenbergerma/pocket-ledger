@@ -130,6 +130,7 @@ describe('defaultIndex()', () => {
 
     test('highlights the new value only without any match', () => {
       const items = withTypedValue([], accounts, 'Assets:Wallet');
+      expect(items[0].isNew).toBe(true);
       expect(defaultIndex(items, 'Assets:Wallet', true, true)).toBe(0);
     });
 

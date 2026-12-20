@@ -59,8 +59,11 @@ export interface TourStep {
   /**
    * On phones, once the user types in a field (the keyboard leaves little
    * room), the card turns into a slim bar at the top of the screen that
-   * shows only this, e.g. what to enter in that field. A tap on the bar
-   * shows the whole card again.
+   * shows only this, e.g. what to enter in that field (default: the step's
+   * title). A tap on the bar, Enter in the field or a suggestion picked for
+   * it leaves the field (closing the keyboard) and shows the whole card
+   * again. Typing in an editor (the ledger file as text) shows the bar only
+   * for a step with its own whileTyping.
    */
   whileTyping?: React.ReactNode | (() => React.ReactNode);
 }
@@ -110,6 +113,10 @@ const ExpandIcon = (): JSX.Element => (
 );
 
 const TEXT_FIELD = 'input, textarea, [contenteditable="true"]';
+/** A form's text field, as opposed to an editor. */
+const FORM_FIELD = 'input, textarea';
+/** A suggestion in the list of a form's field (see TextSuggest, TagSelect). */
+const SUGGESTION = '.ledger-suggest-list .suggestion-item, .ledger-tag-option';
 
 /** typingField returns the text field the user is typing in, if any. */
 const typingField = (doc: Document): HTMLElement | null => {
@@ -403,9 +410,61 @@ export const Tour: React.FC<{
     };
   }, [doc, win]);
 
-  // A field the new step blocks loses the focus (and, on phones, the
-  // keyboard), so that nothing is typed into it.
+  // On a phone, the slim bar gives way to the whole card once the user is
+  // done with the field: Enter in it, or a suggestion picked for it. The
+  // field is left, which closes the keyboard.
   React.useEffect(() => {
+    const endTyping = (): void => {
+      blurTextField(doc);
+      setShort(false);
+    };
+    // Only after the form has handled the key or the pick: it may move the
+    // focus on to the next field in a timeout of its own (see focusSoon).
+    const afterTheForm = (): void => {
+      win.setTimeout(() => win.setTimeout(endTyping, 0), 0);
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      const el = e.target as Node | null;
+      if (
+        shortNow.current &&
+        !windowOpen.current &&
+        e.key === 'Enter' &&
+        !e.isComposing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        el?.instanceOf(HTMLInputElement) &&
+        !inTour(el)
+      ) {
+        afterTheForm();
+      }
+    };
+    const onPick = (e: MouseEvent): void => {
+      const el = e.target as Node | null;
+      if (
+        shortNow.current &&
+        !windowOpen.current &&
+        el?.instanceOf(Element) &&
+        el.closest(SUGGESTION)
+      ) {
+        afterTheForm();
+      }
+    };
+    win.addEventListener('keydown', onKey, true);
+    doc.addEventListener('mousedown', onPick, true);
+    return () => {
+      win.removeEventListener('keydown', onKey, true);
+      doc.removeEventListener('mousedown', onPick, true);
+    };
+  }, [doc, win]);
+
+  // A field the new step blocks loses the focus (and, on phones, the
+  // keyboard), so that nothing is typed into it. On phones, a step that
+  // moved on by itself (its doneWhen) closes the keyboard as well, as the
+  // buttons do: the new card needs the room.
+  const firstStep = React.useRef(true);
+  React.useEffect(() => {
+    const moved = !firstStep.current;
+    firstStep.current = false;
     const id = win.setTimeout(() => {
       const active = doc.activeElement;
       if (
@@ -415,6 +474,8 @@ export const Tour: React.FC<{
         !isReachable(active, usableNow.current(), doc, win)
       ) {
         active.blur();
+      } else if (moved && doc.body.hasClass('is-mobile')) {
+        blurTextField(doc);
       }
     }, 0);
     return () => win.clearTimeout(id);
@@ -438,8 +499,24 @@ export const Tour: React.FC<{
         go(1);
         return;
       }
+      // A field that stops being usable while it has the focus (what is
+      // usable can change with what is entered) is left, and the whole
+      // card shows again.
+      const active = typingField(doc);
+      if (
+        active &&
+        blocking.current &&
+        !isReachable(active, usableNow.current(), doc, win)
+      ) {
+        active.blur();
+        setShort(false);
+      }
       // It stays short until the user taps the card.
-      if (compact && step.whileTyping !== undefined && typingField(doc)) {
+      const typingIn = compact ? typingField(doc) : null;
+      if (
+        typingIn &&
+        (step.whileTyping !== undefined || typingIn.matches(FORM_FIELD))
+      ) {
         setShort(true);
       }
       const now = visibleArea(doc, win);
@@ -451,6 +528,12 @@ export const Tour: React.FC<{
         now,
         doc.activeElement?.tagName,
         String(doc.activeElement?.className),
+        // What is typed into the usable fields, and which has the focus:
+        // a card may show what is entered (see the tour's example).
+        usableNow
+          .current()
+          .flatMap((el) => Array.from(el.querySelectorAll('input')))
+          .map((i) => `${i === doc.activeElement ? '>' : ''}${i.value}`),
       ]);
       if (key !== layoutKey.current) {
         layoutKey.current = key;
@@ -559,7 +642,7 @@ export const Tour: React.FC<{
   }
 
   // The slim bar sits at the top of the visible area.
-  const shortened = short && step.whileTyping !== undefined;
+  const shortened = short;
   shortNow.current = shortened;
   if (shortened) {
     position = {
@@ -646,9 +729,14 @@ export const Tour: React.FC<{
   const action =
     step.action === undefined ? { label: last ? 'Done' : 'Next' } : step.action;
   const body = isRenderFunction(step.body) ? step.body() : step.body;
-  const whileTyping = isRenderFunction(step.whileTyping)
-    ? step.whileTyping()
-    : step.whileTyping;
+  const whileTyping =
+    step.whileTyping === undefined ? (
+      <div className="ledger-tour-short-note">{step.title}</div>
+    ) : isRenderFunction(step.whileTyping) ? (
+      step.whileTyping()
+    ) : (
+      step.whileTyping
+    );
 
   // On phones, the buttons that move the tour on close the on-screen
   // keyboard: the next card needs the room.

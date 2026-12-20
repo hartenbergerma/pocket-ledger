@@ -65,43 +65,15 @@ const amountOf = (s: string): number => parseFloat(s);
 
 /**
  * assignLines tells which line of the example each line of the form is for
- * (null: none, the form has a line too many). A line that names an account
- * of the example is for that one; each other line takes the first example
- * line left with its direction, or else the first one left.
+ * (null: none, the form has a line too many). The example is entered in its
+ * own order, so line i of the form is for line i of the example, whatever it
+ * holds.
  */
 export const assignLines = (
   example: FormFill,
   lines: GuideLine[],
-): (number | null)[] => {
-  const taken = new Set<number>();
-  const take = (found: number): number | null => {
-    if (found === -1) {
-      return null;
-    }
-    taken.add(found);
-    return found;
-  };
-  const result: (number | null)[] = lines.map((line) =>
-    take(
-      example.lines.findIndex(
-        (e, j) => !taken.has(j) && same(e.account, line.account),
-      ),
-    ),
-  );
-  return result.map((assigned, i) => {
-    if (assigned !== null) {
-      return assigned;
-    }
-    const sameDir = example.lines.findIndex(
-      (e, j) => !taken.has(j) && e.dir === lines[i].dir,
-    );
-    return take(
-      sameDir !== -1
-        ? sameDir
-        : example.lines.findIndex((_e, j) => !taken.has(j)),
-    );
-  });
-};
+): (number | null)[] =>
+  lines.map((_line, i) => (i < example.lines.length ? i : null));
 
 /** The amount the form fills in for the example's empty one. */
 export const filledInAmount = (example: FormFill): number =>
@@ -111,6 +83,83 @@ export const filledInAmount = (example: FormFill): number =>
       return Number.isNaN(n) ? sum : sum + (e.dir === 'in' ? n : -n);
     }, 0),
   );
+
+/**
+ * checkLine compares line i of the form with the example's line in its
+ * place: the first part to fix (null: none) and the parts entered wrong.
+ */
+const checkLine = (
+  example: FormFill,
+  form: GuideForm,
+  focus: GuideFocus,
+  i: number,
+): { fix: 'account' | 'dir' | 'amount' | null; wrong: LineErrors } => {
+  const want = example.lines[i];
+  const line = form.lines[i];
+  const typingIn = (field: 'account' | 'amount'): boolean =>
+    focus !== null &&
+    focus.field === field &&
+    'line' in focus &&
+    focus.line === i;
+  const accountRight = same(line.account, want.account);
+  const dirRight = line.dir === want.dir;
+  const n = amountOf(line.amount);
+  const amountRight =
+    want.amount === ''
+      ? line.amount.trim() === '' ||
+        Math.abs(n - filledInAmount(example)) < 0.005
+      : Math.abs(n - amountOf(want.amount)) < 0.005;
+  const wrong: LineErrors = {
+    account:
+      !accountRight && line.account.trim() !== '' && !typingIn('account'),
+    dir: accountRight && !dirRight,
+    amount: !amountRight && line.amount.trim() !== '' && !typingIn('amount'),
+  };
+  const fix = !accountRight
+    ? 'account'
+    : !dirRight
+      ? 'dir'
+      : !amountRight
+        ? 'amount'
+        : null;
+  return { fix, wrong };
+};
+
+/** Whether a payee other than the example's is entered (field left). */
+const payeeWrong = (
+  example: FormFill,
+  form: GuideForm,
+  focus: GuideFocus,
+): boolean =>
+  !same(form.payee, example.payee) &&
+  form.payee.trim() !== '' &&
+  focus?.field !== 'payee';
+
+/** What is entered wrong: the payee and each line of the example. */
+export interface Mistakes {
+  payee: boolean;
+  lines: LineErrors[];
+}
+
+const NO_ERRORS: LineErrors = { account: false, dir: false, amount: false };
+
+/**
+ * mistakes tells, part by part, what is entered wrong (as the slim bar
+ * outlines it), for the example shown whole: each of its lines against the
+ * line of the form in its place.
+ */
+export const mistakes = (
+  example: FormFill,
+  form: GuideForm,
+  focus: GuideFocus,
+): Mistakes => ({
+  payee: payeeWrong(example, form, focus),
+  lines: example.lines.map((_e, i) =>
+    i < form.lines.length
+      ? checkLine(example, form, focus, i).wrong
+      : NO_ERRORS,
+  ),
+});
 
 /**
  * guide returns what to do next: first correct what is entered wrong, then
@@ -131,33 +180,7 @@ export const guide = (
       return { kind: 'remove-line', line: i };
     }
     const want = example.lines[e];
-    const line = form.lines[i];
-    const typingIn = (field: 'account' | 'amount'): boolean =>
-      focus !== null &&
-      focus.field === field &&
-      'line' in focus &&
-      focus.line === i;
-    const accountRight = same(line.account, want.account);
-    const dirRight = line.dir === want.dir;
-    const n = amountOf(line.amount);
-    const amountRight =
-      want.amount === ''
-        ? line.amount.trim() === '' ||
-          Math.abs(n - filledInAmount(example)) < 0.005
-        : Math.abs(n - amountOf(want.amount)) < 0.005;
-    const wrong: LineErrors = {
-      account:
-        !accountRight && line.account.trim() !== '' && !typingIn('account'),
-      dir: accountRight && !dirRight,
-      amount: !amountRight && line.amount.trim() !== '' && !typingIn('amount'),
-    };
-    const fix: 'account' | 'dir' | 'amount' | null = !accountRight
-      ? 'account'
-      : !dirRight
-        ? 'dir'
-        : !amountRight
-          ? 'amount'
-          : null;
+    const { fix, wrong } = checkLine(example, form, focus, i);
     const another = form.lines.some((other, j) => {
       const k = assigned[j];
       return (
@@ -173,7 +196,7 @@ export const guide = (
       : {
           kind: 'payee',
           value: example.payee,
-          wrong: form.payee.trim() !== '' && focus?.field !== 'payee',
+          wrong: payeeWrong(example, form, focus),
         };
 
   // Something entered wrong comes first, in the order of the form.
