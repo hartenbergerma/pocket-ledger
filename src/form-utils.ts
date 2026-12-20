@@ -336,6 +336,49 @@ export const equityFirst = <T>(
   isEquity: (line: T) => boolean,
 ): T[] => [...lines.filter(isEquity), ...lines.filter((l) => !isEquity(l))];
 
+/** A field of a line of the form. */
+export interface LineField {
+  line: number;
+  field: 'account' | 'amount';
+}
+
+/**
+ * nextEmptyField returns the field Enter moves on to: the first empty one
+ * after `from` (null: from the top), line by line, account before amount.
+ * Fixed lines are skipped, and so is the one empty amount that the form
+ * fills in to balance the others (unless every amount is required, as for
+ * initial balances). null when no field is left (Enter then goes to Add).
+ */
+export const nextEmptyField = (
+  lines: { account: string; amount: string }[],
+  from: LineField | null,
+  options: { fixed?: (line: number) => boolean; amountsRequired?: boolean },
+): LineField | null => {
+  const empty = (s: string): boolean => s.trim() === '';
+  const filledIn = (i: number): boolean =>
+    !options.amountsRequired &&
+    lines.every((l, j) => j === i || !empty(l.amount));
+  const fields: LineField[] = lines.flatMap((_l, line) => [
+    { line, field: 'account' as const },
+    { line, field: 'amount' as const },
+  ]);
+  const start = from
+    ? fields.findIndex((f) => f.line === from.line && f.field === from.field) +
+      1
+    : 0;
+  return (
+    fields.slice(start).find(({ line, field }) => {
+      if (options.fixed?.(line)) {
+        return false;
+      }
+      const l = lines[line];
+      return field === 'account'
+        ? empty(l.account)
+        : empty(l.amount) && !filledIn(line);
+    }) ?? null
+  );
+};
+
 /**
  * outgoingFirst sorts the lines of a transaction as the form shows them:
  * outgoing lines first, then incoming ones, each in their file order.

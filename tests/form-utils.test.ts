@@ -13,6 +13,7 @@ import {
   ledgerIsEmpty,
   LineKind,
   linesBalance,
+  nextEmptyField,
   normalizeAmountInput,
   otherDirection,
   outgoingFirst,
@@ -303,5 +304,64 @@ describe('account prefixes as accounts', () => {
     );
     expect(subcategoryHint('Ausgaben:Miete', prefixes)).toBe(undefined);
     expect(subcategoryHint('', prefixes)).toBe(undefined);
+  });
+});
+
+describe('nextEmptyField', () => {
+  const line = (
+    account: string,
+    amount: string,
+  ): { account: string; amount: string } => ({ account, amount });
+
+  test('starts with the first empty field', () => {
+    expect(nextEmptyField([line('', ''), line('', '')], null, {})).toEqual({
+      line: 0,
+      field: 'account',
+    });
+  });
+
+  test('goes to the first amount once the accounts are filled in', () => {
+    const lines = [line('Assets:Checking', ''), line('Expenses:Food', '')];
+    expect(nextEmptyField(lines, null, {})).toEqual({
+      line: 0,
+      field: 'amount',
+    });
+  });
+
+  test('skips the amount the form fills in, then has none left', () => {
+    const lines = [line('Assets:Checking', '64.20'), line('Expenses:Food', '')];
+    expect(nextEmptyField(lines, { line: 0, field: 'amount' }, {})).toBeNull();
+    expect(
+      nextEmptyField(
+        lines,
+        { line: 0, field: 'amount' },
+        {
+          amountsRequired: true,
+        },
+      ),
+    ).toEqual({ line: 1, field: 'amount' });
+  });
+
+  test('moves on from a field, skipping filled and fixed ones', () => {
+    const lines = [
+      line('Equity:Opening', ''),
+      line('Assets:Checking', '100'),
+      line('', ''),
+    ];
+    expect(
+      nextEmptyField(lines, null, {
+        fixed: (i) => i === 0,
+        amountsRequired: true,
+      }),
+    ).toEqual({ line: 2, field: 'account' });
+    expect(
+      nextEmptyField(
+        lines,
+        { line: 2, field: 'account' },
+        {
+          amountsRequired: true,
+        },
+      ),
+    ).toEqual({ line: 2, field: 'amount' });
   });
 });

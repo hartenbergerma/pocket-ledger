@@ -17,8 +17,10 @@ import {
   initialBalanceAccountError,
   isInitialBalancesTransaction,
   ledgerIsEmpty,
+  LineField,
   LinesBalance,
   linesBalance,
+  nextEmptyField,
   normalizeAmountInput,
   otherDirection,
   outgoingFirst,
@@ -1278,17 +1280,25 @@ export const EditTransaction: React.FC<{
            * An amount the form fills in itself is skipped. With an invalid
            * value it stays put.
            */
-          const afterLine = (index: number): void => {
-            const next = lines[index + 1];
-            focusSoon(() =>
-              next ? lineInputs.current.get(next.id) : submitRef.current,
-            );
+          // Enter moves on to the next empty field (see nextEmptyField), or
+          // to Add. It looks at the lines once the form has re-rendered: a
+          // payee may just have filled them in.
+          const focusNextEmpty = (from: LineField | null): void => {
+            focusSoon(() => {
+              const current = formikRef.current?.values.lines ?? [];
+              const next = nextEmptyField(current, from, {
+                fixed: isLocked,
+                amountsRequired: initialBalances,
+              });
+              if (!next) {
+                return submitRef.current;
+              }
+              const id = current[next.line].id;
+              return next.field === 'account'
+                ? lineInputs.current.get(id)
+                : lineAmountInputs.current.get(id);
+            });
           };
-          // The line's amount is the one left to balance the others.
-          const filledIn = (index: number): boolean =>
-            !initialBalances &&
-            lines[index].amount.trim() === '' &&
-            lines.every((l, i) => i === index || l.amount.trim() !== '');
 
           const touch = (): void => {
             accountsTouched.current = true;
@@ -1321,13 +1331,8 @@ export const EditTransaction: React.FC<{
                   }
                 }}
                 onEnter={(value: string) => {
-                  if (value.trim() === '') {
-                    return;
-                  }
-                  if (filledIn(index)) {
-                    afterLine(index);
-                  } else {
-                    focusSoon(() => lineAmountInputs.current.get(line.id));
+                  if (value.trim() !== '') {
+                    focusNextEmpty({ line: index, field: 'account' });
                   }
                 }}
                 onSelectValue={(value: string) => {
@@ -1456,7 +1461,7 @@ export const EditTransaction: React.FC<{
                         isAmount(line.amount) ||
                         (line.amount.trim() === '' && !initialBalances)
                       ) {
-                        afterLine(index);
+                        focusNextEmpty({ line: index, field: 'amount' });
                       }
                     }}
                   />
@@ -1543,10 +1548,7 @@ export const EditTransaction: React.FC<{
                     }}
                     onEnter={(payee: string) => {
                       if (payee.trim() !== '' || !payeeRequired(kind)) {
-                        const first = lines.find((_l, i) => !isLocked(i));
-                        focusSoon(() =>
-                          first ? lineInputs.current.get(first.id) : null,
-                        );
+                        focusNextEmpty(null);
                       }
                     }}
                   />
