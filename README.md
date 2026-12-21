@@ -1,7 +1,7 @@
 # Pocket Ledger
 
 Track your money in Obsidian, using the open [Ledger](https://www.ledger-cli.org) format in a plain text file in your vault. Pocket Ledger gives
-you a dashboard with interactive charts, a user-friendly way to add and edit transactions (including recurring ones), as well as features like adding tags and attachments to your transactions. No prior knowledge of Ledger is needed: a guided tour on an example ledger shows you around, then helps you start your own.
+you a dashboard with interactive charts, a user-friendly way to add and edit transactions (including recurring ones), as well as features like adding tags and attachments. No prior knowledge of Ledger is needed: a guided tour on an example ledger shows you around and helps you start your own.
 
 ![The Pocket Ledger desktop dashboard: accounts, net worth chart and transactions](resources/screenshots/dashboard.png)
 
@@ -11,7 +11,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 
 ### Dashboard
 
-- Display your net worth, or the balance or profit and loss of selected accounts over time
+- Display your net worth, or balance changes of selected accounts over time
 - Limit your view to last month, last year, all time or a custom range
 - Click any point or bar in the chart to list the transactions behind it
 - View all your accounts with their current balance
@@ -54,7 +54,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
   hledger (see [How your data is stored](#how-your-data-is-stored))
 - Already keep a Ledger file? Point Pocket Ledger at it and start with your
   whole history. Pocket Ledger follows the
-  [Ledger journal format](https://ledger-cli.org/doc/ledger3.html#Journal-Format), but not all syntax is currently supported.
+  [Ledger journal format](https://ledger-cli.org/doc/ledger3.html#Journal-Format), but not all syntax is currently supported (Lines that can’t be read will be listed on the dashboard).
 - When renaming or moving the ledger file (or an attached file) Pocket Ledger automatically updates the relavant settings and links
 - View and track your finances on all your devices: your ledger is a file in your vault, so [Obsidian Sync](https://obsidian.md/sync) keeps it up to date everywhere (see [Syncing between devices](#syncing-between-devices))
 
@@ -134,7 +134,7 @@ account Expenses     ; type: X
 You can keep editing the file by hand or with other tools; the dashboard
 updates when the file changes. Pocket Ledger handles the common parts of the
 format (transactions, comments, aliases, account declarations and periodic
-transactions). Lines that can’t be read are listed on the dashboard.
+transactions).
 
 New to plain text accounting? <https://plaintextaccounting.org> is a good
 place to start.
