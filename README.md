@@ -1,6 +1,6 @@
 # Pocket Ledger
 
-Track your money in Obsidian, using the open [Ledger](https://www.ledger-cli.org) format in a plain text file you own. Pocket Ledger gives
+Track your money in Obsidian, using the open [Ledger](https://www.ledger-cli.org) format in a plain text file in your vault. Pocket Ledger gives
 you a dashboard with interactive charts, a user-friendly way to add and edit transactions (including recurring ones), as well as features like adding tags and attachments to your transactions. No prior knowledge of Ledger is needed: a guided tour on an example ledger shows you around, then helps you start your own.
 
 ![The Pocket Ledger desktop dashboard: accounts, net worth chart and transactions](resources/screenshots/dashboard.png)
