@@ -37,8 +37,9 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 
 ### Recurring transactions
 
-- Mark transactions as recurring with a custom shedule
+- Mark transactions as recurring with a custom schedule
 - Add or skip a due recurring transaction with one click
+- Automatically shift recurring transactions due date to the next working day (optional)
 - See your average monthly recurring income and expenses
 
 ![Recurring transactions with their schedules, the monthly averages, and a due subscription waiting to be added or skipped](resources/screenshots/recurring.png)
@@ -107,8 +108,7 @@ Switching back to reading view returns to the dashboard.
   [Setting up your accounts](#setting-up-your-accounts).
 - **Account name segments**: show account names in full in the dashboard, or only their last
   parts (`Groceries` instead of `Expenses:Food:Groceries`).
-- **Holiday country**: whose public holidays count when a recurring
-  transaction is configured to only occur on working days.
+- **Regional Calendar**: select your country to make Pocket Ledger aware of regional holidays
 
 ## How your data is stored
 
@@ -134,7 +134,7 @@ account Expenses     ; type: X
 You can keep editing the file by hand or with other tools; the dashboard
 updates when the file changes. Pocket Ledger handles the common parts of the
 format (transactions, comments, aliases, account declarations and periodic
-transactions). Lines it can't read are listed on the dashboard instead of being dropped.
+transactions). Lines that can’t be read are listed on the dashboard.
 
 New to plain text accounting? <https://plaintextaccounting.org> is a good
 place to start.
@@ -142,7 +142,7 @@ place to start.
 ## Syncing between devices
 
 With [Obsidian Sync](https://obsidian.md/sync) your ledger is on all your
-devices: add a purchase on your phone and and see it on the dashboard on your laptop.
+devices: add a purchase on your phone and see it on the dashboard on your laptop.
 
 Obsidian Sync always syncs Markdown files, but files with other extensions, like `.ledger` or `.journal`, only when **Sync all other types** is enabled under
 **Settings → Sync → Selective sync**. 
