@@ -32,6 +32,7 @@ import {
   getTotal,
   getTransactionLink,
 } from './transaction-utils';
+import type { Tutorial } from './tutorial';
 import type { MetadataCache, Vault } from 'obsidian';
 import { App, Notice, Platform, TFile } from 'obsidian';
 
@@ -46,6 +47,15 @@ export class LedgerModifier {
 
   public get app(): App {
     return this.plugin.app;
+  }
+
+  public get settings(): ISettings {
+    return this.plugin.settings;
+  }
+
+  /** The tutorial, which the form tells about the initial balances. */
+  public get tutorial(): Tutorial {
+    return this.plugin.tutorial;
   }
 
   public setLedgerFile(ledgerFile: TFile): void {
@@ -325,6 +335,7 @@ export class LedgerModifier {
     const total = getTotal(
       materializeTransaction(rt, dueDate),
       this.plugin.settings.currencySymbol,
+      this.plugin.txCache.accountType,
     );
     new RecurringAcceptModal(
       this.plugin.app,

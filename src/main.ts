@@ -3,17 +3,16 @@ import {
   renameLinks,
   resolveAttachmentFolder,
 } from './attachment-utils';
+import { exampleLedger } from './example-ledger';
 import { getTransactionCache, LedgerModifier } from './file-interface';
 import { billIcon } from './graphics';
 import { LedgerView, LedgerViewType } from './ledgerview';
 import type { TransactionCache } from './parser';
 import { ISettings, settingsWithDefaults } from './settings';
 import { SettingsTab } from './settings-tab';
+import { untypedAccounts } from './transaction-utils';
 import { Tutorial } from './tutorial';
-import {
-  ADD_RIBBON_LABEL,
-  DASHBOARD_RIBBON_LABEL,
-} from './ui/tutorialSteps';
+import { ADD_RIBBON_LABEL, DASHBOARD_RIBBON_LABEL } from './ui/tutorialSteps';
 import type { default as MomentType } from 'moment';
 import { around } from 'monkey-around';
 import {
@@ -75,9 +74,8 @@ export default class LedgerPlugin extends Plugin {
     this.tutorial = new Tutorial(this);
 
     addIcon('ledger', billIcon);
-    this.addRibbonIcon('ledger', ADD_RIBBON_LABEL, async () => {
-      const ledgerFile = await this.createLedgerFileIfMissing();
-      new LedgerModifier(this, ledgerFile).openExpenseModal('new');
+    this.addRibbonIcon('ledger', ADD_RIBBON_LABEL, () => {
+      void this.openAddForm();
     });
     this.addRibbonIcon('trending-up', DASHBOARD_RIBBON_LABEL, () => {
       void this.openLedgerDashboard();
@@ -262,9 +260,8 @@ export default class LedgerPlugin extends Plugin {
       id: 'add-transaction',
       name: 'Add transaction',
       icon: 'ledger',
-      callback: async () => {
-        const ledgerFile = await this.createLedgerFileIfMissing();
-        new LedgerModifier(this, ledgerFile).openExpenseModal('new');
+      callback: () => {
+        void this.openAddForm();
       },
     });
 
@@ -378,7 +375,7 @@ export default class LedgerPlugin extends Plugin {
     }
     const created = await this.app.vault.create(
       this.settings.ledgerFile,
-      this.generateLedgerFileExampleContent(),
+      exampleLedger(this.settings, window.moment()),
     );
     await this.updateTransactionCache();
     return created;
@@ -388,6 +385,18 @@ export default class LedgerPlugin extends Plugin {
    * updateLinksAfterRename rewrites links in the ledger file that pointed at
    * `oldPath` (a file, or a folder containing linked files) to `newPath`.
    */
+  /** openSettings opens Pocket Ledger's tab of Obsidian's settings. */
+  public readonly openSettings = (): void => {
+    // Obsidian's settings window is not part of its public API.
+    const setting = (
+      this.app as unknown as {
+        setting?: { open(): void; openTabById(id: string): void };
+      }
+    ).setting;
+    setting?.open();
+    setting?.openTabById(this.manifest.id);
+  };
+
   private readonly updateLinksAfterRename = async (
     newPath: string,
     oldPath: string,
@@ -423,53 +432,6 @@ export default class LedgerPlugin extends Plugin {
     return leaf;
   };
 
-  private readonly generateLedgerFileExampleContent = (): string =>
-    `alias a=${this.settings.assetAccountsPrefix}
-alias b=${this.settings.assetAccountsPrefix}:Banking
-alias c=${this.settings.liabilityAccountsPrefix}:Credit
-alias l=${this.settings.liabilityAccountsPrefix}
-alias e=${this.settings.expenseAccountsPrefix}
-alias i=${this.settings.incomeAccountsPrefix}
-
-; Lines starting with a semicolon are comments and will not be parsed.
-
-; This is an example of what a transaction looks like.
-; Every transaction must balance to 0 if you add up all the lines.
-; If the last line is left empty, it will automatically balance the transaction.
-; 
-; 2021-12-25 Starbucks Coffee
-;     e:Food:Treats     $5.25   ; To this account
-;     c:Chase                           ; From this account
-
-; Use this transaction to fill in the balances from your bank accounts.
-; This only needs to be done once, and enables you to reconcile your
-; Ledger file with your bank account statements.
-
-${window.moment().format('YYYY-MM-DD')} Starting Balances
-    ; Add a line for each bank account or credit card
-    c:Chase                   $-250.45
-    b:BankOfAmerica    $450.27
-    StartingBalance      ; Leave this line alone
-
-; I highly recommend reading through the Ledger documentation about the basics
-; of accounting with Ledger
-;     https://www.ledger-cli.org/3.0/doc/ledger3.html#Principles-of-Accounting-with-Ledger
-
-; Lots more information about this format can be found on the
-; Ledger CLI homepage. Please note however that not quite all
-; of the Ledger CLI functionality is supported by this plugin.
-;     https://www.ledger-cli.org
-
-; You can add transactions here easily using the "Add transaction"
-; command in Obsidian. You can even make a shortcut to it on your
-; mobile phone homescreen. See the README for more information:
-;     https://github.com/hartenbergerma/pocket-ledger
-
-; If you have questions or run into a problem, please search the
-; existing GitHub issues, and create a new one if needed:
-;     https://github.com/hartenbergerma/pocket-ledger/issues
-`;
-
   /**
    * updateTransactionCache is called whenever a modification to the ledger file
    * is detected. The file will be reparsed and the txCache on this object will
@@ -491,7 +453,21 @@ ${window.moment().format('YYYY-MM-DD')} Starting Balances
   ): Promise<void> => {
     // TODO: Support pre-populating fields, or even completely skipping the form
     // by passing the correct data here.
+    await this.openAddForm();
+  };
+
+  /**
+   * openAddForm opens the form for a new transaction (the sidebar button, the
+   * command and obsidian://ledger). While accounts in the ledger file have no
+   * account type, it opens the dashboard instead, which says what to do
+   * about them.
+   */
+  private readonly openAddForm = async (): Promise<void> => {
     const ledgerFile = await this.createLedgerFileIfMissing();
+    if (this.txCache && untypedAccounts(this.txCache).length > 0) {
+      await this.openLedgerDashboard();
+      return;
+    }
     new LedgerModifier(this, ledgerFile).openExpenseModal('new');
   };
 

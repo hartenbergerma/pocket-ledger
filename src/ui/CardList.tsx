@@ -215,31 +215,124 @@ export const accountWithMemo = (
   return memo ? `${account} (${memo})` : account;
 };
 
+/** The "from" and "to" labels of a card, short and in full. */
+export interface FromToLabels {
+  from: string;
+  to: string;
+  // Every posting of the side, separated by ", ". The same as from/to for a
+  // side with a single posting.
+  fromAll: string;
+  toAll: string;
+}
+
 /**
  * fromToLabels returns the "from" and "to" labels of a transaction's
- * postings (account names shortened as in accountWithMemo): the last posting is "from", the others are "to". With more than
- * two postings "to" reads "Multiple", followed by those postings' memos (if
- * any) in parentheses, separated by "; ".
+ * postings (account names shortened as in accountWithMemo): "from" are the
+ * outgoing postings (negative amounts), "to" the incoming ones. In the short
+ * labels a side with several postings reads "Multiple", followed by those
+ * postings' memos (if any) in parentheses, separated by "; ". Without a
+ * negative amount the last posting is "from".
  */
 export const fromToLabels = (
   lines: EnhancedExpenseLine[],
   segments: number,
-): { from: string; to: string } => {
+): FromToLabels => {
   if (lines.length === 0) {
-    return { from: '', to: '' };
+    return { from: '', to: '', fromAll: '', toAll: '' };
   }
-  const from = accountWithMemo(lines[lines.length - 1], segments);
-  if (lines.length === 2) {
-    return { from, to: accountWithMemo(lines[0], segments) };
-  }
-  const memos = lines
-    .slice(0, -1)
-    .map((line) => line.comment?.trim())
-    .filter((memo): memo is string => !!memo);
-  return {
-    from,
-    to: memos.length > 0 ? `Multiple (${memos.join('; ')})` : 'Multiple',
+  const outgoing = lines.filter((line) => line.amount < 0);
+  const from = outgoing.length > 0 ? outgoing : lines.slice(-1);
+  const to = lines.filter((line) => !from.includes(line));
+  const label = (side: EnhancedExpenseLine[]): string => {
+    if (side.length === 1) {
+      return accountWithMemo(side[0], segments);
+    }
+    if (side.length === 0) {
+      return '';
+    }
+    const memos = side
+      .map((line) => line.comment?.trim())
+      .filter((memo): memo is string => !!memo);
+    return memos.length > 0 ? `Multiple (${memos.join('; ')})` : 'Multiple';
   };
+  const all = (side: EnhancedExpenseLine[]): string =>
+    side.map((line) => accountWithMemo(line, segments)).join(', ');
+  return {
+    from: label(from),
+    to: label(to),
+    fromAll: all(from),
+    toAll: all(to),
+  };
+};
+
+/**
+ * AccountsText renders "from ➜ to" of a card. A side with several postings
+ * lists all of them when they fit on the card's line (each line, in the
+ * stacked compact layout) and reads "Multiple" otherwise. The card's layout is
+ * chosen from the short labels, so the measuring copy (`measuring`) always
+ * shows those. `prefix` goes in front of the accounts (the schedule of a
+ * recurring card), `measureAs` names the measured column.
+ */
+export const AccountsText: React.FC<{
+  labels: FromToLabels;
+  inline: boolean;
+  measuring?: boolean;
+  prefix?: React.ReactNode;
+  measureAs?: string;
+}> = ({ labels, inline, measuring, prefix, measureAs }): JSX.Element => {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const expandable =
+    !measuring &&
+    (labels.fromAll !== labels.from || labels.toAll !== labels.to);
+  // What the full labels did not fit for; tried again whenever the labels,
+  // the layout or the card's width change.
+  const tried = `${inline ? 'inline' : 'stacked'}\n${labels.fromAll}\n${
+    labels.toAll
+  }`;
+  const [tooLongFor, setTooLongFor] = React.useState<string | null>(null);
+  const full = expandable && tooLongFor !== tried;
+
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!full || !el) {
+      return;
+    }
+    const overflows = (e: Element): boolean =>
+      e.scrollWidth > e.clientWidth + 1;
+    if (overflows(el) || Array.from(el.children).some(overflows)) {
+      setTooLongFor(tried);
+    }
+  });
+
+  React.useEffect(() => {
+    const card = ref.current?.closest('.ledger-card');
+    if (!expandable || !card || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    let width = card.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (card.clientWidth !== width) {
+        width = card.clientWidth;
+        setTooLongFor(null);
+      }
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [expandable]);
+
+  return (
+    <span
+      ref={ref}
+      className={`ledger-card-text ledger-card-accounts${
+        inline ? ' is-inline' : ''
+      }${full ? ' is-full' : ''}`}
+      data-measure={measureAs}
+    >
+      {prefix}
+      <span>{full ? labels.fromAll : labels.from} ➜</span>
+      <span>{full ? labels.toAll : labels.to}</span>
+    </span>
+  );
 };
 
 /**
@@ -471,6 +564,18 @@ export const cardListStyles = `
     flex-wrap: wrap;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  /* All accounts of a side, tried on one line: it may shrink below its text,
+     so AccountsText can tell that it does not fit and fall back to
+     "Multiple". */
+  .ledger-card-text.ledger-card-accounts.is-full,
+  .ledger-card-text.ledger-card-accounts.is-full > span {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    flex-shrink: 1;
+    min-width: 0;
   }
 
   /* Compact, when "date payee" doesn't fit on one line for every card: the

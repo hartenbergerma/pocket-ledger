@@ -4,6 +4,7 @@ import {
   EnhancedTransaction,
   FileBlock,
   fillMissingAmount,
+  makeAccountTypeLookup,
   parse,
   parseAccountTypeTag,
   splitIntoBlocks,
@@ -901,6 +902,56 @@ D $1000.00
       expect(txCache.transactions).toHaveLength(1);
     });
   });
+  describe('makeAccountTypeLookup()', () => {
+    test('prefixes match whole account segments only', () => {
+      const accountType = makeAccountTypeLookup([], new Map(), settings);
+      expect(accountType('Expenses')).toBe('expense');
+      expect(accountType('Expenses:Food')).toBe('expense');
+      expect(accountType('ExpensesOther:Food')).toBe('unknown');
+    });
+    test('a trailing colon in a prefix is ignored, an empty one matches nothing', () => {
+      const accountType = makeAccountTypeLookup([], new Map(), {
+        ...settings,
+        expenseAccountsPrefix: 'Expenses:',
+        assetAccountsPrefix: '',
+      });
+      expect(accountType('Expenses:Food')).toBe('expense');
+      expect(accountType('Checking')).toBe('unknown');
+    });
+    test('equity is recognised by name, in any capitals', () => {
+      const accountType = makeAccountTypeLookup([], new Map(), settings);
+      expect(accountType('Equity:Opening Balances')).toBe('equity');
+      expect(accountType('equity')).toBe('equity');
+      expect(accountType('EquityOther')).toBe('unknown');
+    });
+    test('a prefix set in the settings comes before equity by name', () => {
+      const accountType = makeAccountTypeLookup([], new Map(), {
+        ...settings,
+        assetAccountsPrefix: 'Equity',
+      });
+      expect(accountType('Equity:Shares')).toBe('asset');
+    });
+    test('subaccounts inherit the closest declared type', () => {
+      const { accountType } = parse(
+        'account Ausgaben ; type: X\naccount Ausgaben:Erstattung ; type: R',
+        settings,
+      );
+      expect(accountType('Ausgaben:Miete')).toBe('expense');
+      expect(accountType('Ausgaben:Erstattung:Bahn')).toBe('income');
+    });
+  });
+  describe('isExample and isBlank', () => {
+    test('tell the example ledger and a blank file apart', () => {
+      expect(parse('', settings).isBlank).toBe(true);
+      expect(parse(' \n\t\n', settings).isBlank).toBe(true);
+      expect(parse('; a note', settings).isBlank).toBe(false);
+      expect(parse('; a note', settings).isExample).toBe(false);
+      expect(
+        parse('\n; Pocket Ledger example ledger. Replace it.', settings)
+          .isExample,
+      ).toBe(true);
+    });
+  });
   describe('parseAccountTypeTag()', () => {
     test.each([
       ['type: A', 'asset'],
@@ -910,6 +961,9 @@ D $1000.00
       ['type: V', 'equity'],
       ['type: R', 'income'],
       ['type: x', 'expense'],
+      ['type: G', 'income'],
+      ['type: U', 'equity'],
+      ['type:M', 'equity'],
       ['some comment, type: Liability', 'liability'],
       ['comment without tag', undefined],
       ['A', undefined],

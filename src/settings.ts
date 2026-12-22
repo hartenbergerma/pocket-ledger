@@ -17,6 +17,7 @@ const defaultSettings: ISettings = {
 };
 
 export interface ISettings {
+  /** 0 until part 1 of the tutorial (the dashboard tour) was done, then -1. */
   tutorialIndex: number;
 
   currencySymbol: string;

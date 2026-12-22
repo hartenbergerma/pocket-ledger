@@ -25,6 +25,8 @@ import * as moment from 'moment';
 
 window.moment = moment;
 
+const defaultAccountType = parse('', settingsWithDefaults({})).accountType;
+
 const line = (
   account: string,
   amount: number,
@@ -390,8 +392,7 @@ describe('monthly averaging', () => {
     };
     const totals = averageMonthlyRecurringTotals(
       [monthlyRent, quarterly, monthlySalary],
-      'Income',
-      'Expenses',
+      defaultAccountType,
     );
     expect(totals.expenses).toBeCloseTo(1600);
     expect(totals.income).toBeCloseTo(3000);
@@ -404,8 +405,26 @@ describe('monthly averaging', () => {
       nextDate: '2026-07-15',
       endDate: '2026-06-01',
     };
-    const totals = averageMonthlyRecurringTotals([ended], 'Income', 'Expenses');
+    const totals = averageMonthlyRecurringTotals([ended], defaultAccountType);
     expect(totals).toEqual({ expenses: 0, income: 0 });
+  });
+
+  test('averageMonthlyRecurringTotals counts declared account types', () => {
+    const rent: RecurringTransaction = {
+      ...monthlyRent,
+      expenselines: [
+        line('Ausgaben:Miete', 1500, '$'),
+        line('Vermögen:Bank', -1500, '$'),
+      ],
+    };
+    const accountType = parse(
+      'account Ausgaben ; type: X\naccount Vermögen ; type: A',
+      settingsWithDefaults({}),
+    ).accountType;
+    expect(averageMonthlyRecurringTotals([rent], accountType)).toEqual({
+      expenses: 1500,
+      income: 0,
+    });
   });
 
   test('averageMonthlyRecurringTotals excludes transfers between assets', () => {
@@ -419,8 +438,7 @@ describe('monthly averaging', () => {
     };
     const totals = averageMonthlyRecurringTotals(
       [transfer],
-      'Income',
-      'Expenses',
+      defaultAccountType,
     );
     expect(totals).toEqual({ expenses: 0, income: 0 });
   });

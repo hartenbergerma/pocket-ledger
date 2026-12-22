@@ -117,4 +117,25 @@ describe('defaultIndex()', () => {
   test('highlights the best match without free text', () => {
     expect(defaultIndex([lamazone, amazon], 'mazon', false)).toBe(0);
   });
+
+  describe('preferring existing values', () => {
+    const food = item('Expenses:Food');
+    const accounts = [food];
+
+    test('highlights a fuzzy match below the new value', () => {
+      const items = withTypedValue([food], accounts, 'Expenses:Fod');
+      expect(items[0].isNew).toBe(true);
+      expect(defaultIndex(items, 'Expenses:Fod', true, true)).toBe(1);
+    });
+
+    test('highlights the new value only without any match', () => {
+      const items = withTypedValue([], accounts, 'Assets:Wallet');
+      expect(items[0].isNew).toBe(true);
+      expect(defaultIndex(items, 'Assets:Wallet', true, true)).toBe(0);
+    });
+
+    test('highlights the most used value in an empty field', () => {
+      expect(defaultIndex(accounts, '', true, true)).toBe(0);
+    });
+  });
 });

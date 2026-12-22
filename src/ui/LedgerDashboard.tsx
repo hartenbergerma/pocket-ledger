@@ -9,9 +9,10 @@ import {
   resolveDateRange,
 } from '../date-utils';
 import { LedgerModifier } from '../file-interface';
+import { ledgerIsEmpty } from '../form-utils';
 import type { TransactionCache } from '../parser';
 import { ISettings } from '../settings';
-import { toggleSearchToken } from '../transaction-utils';
+import { toggleSearchToken, untypedAccounts } from '../transaction-utils';
 import { AccountsList } from './AccountsList';
 import { AccountVisualization } from './AccountVisualization';
 import { ChartSegment } from './chartInteraction';
@@ -49,15 +50,122 @@ const MainColumn = styled(FlexMainContent)`
   min-width: 0;
 `;
 
+/**
+ * ExampleBanner sits above the dashboard while the ledger file is the example,
+ * with the button that replaces it with the user's own ledger.
+ */
+const ExampleBanner: React.FC<{ onStart: () => void }> = ({
+  onStart,
+}): JSX.Element => (
+  <div className="ledger-example-banner">
+    <p>
+      This is an example ledger. Add, edit or delete transactions to see how
+      Pocket Ledger works.
+    </p>
+    <button type="button" className="mod-cta" onClick={onStart}>
+      Start your own ledger
+    </button>
+  </div>
+);
+
+/** hledger's manual on declaring account types, as the README links it. */
+const ACCOUNT_TYPES_DOC = 'https://hledger.org/hledger.html#account-types';
+
+/** How many accounts without a type the panel names. */
+const UNTYPED_SHOWN = 5;
+
+/**
+ * UntypedAccountsPanel takes the dashboard's place while accounts in the
+ * ledger file have no account type: without the types, the balances and the
+ * type of each transaction cannot be worked out. It names the most used of
+ * them and how to give them a type.
+ */
+const UntypedAccountsPanel: React.FC<{
+  accounts: string[];
+  onEditAsText?: () => void;
+  onOpenSettings?: () => void;
+}> = ({ accounts, onEditAsText, onOpenSettings }): JSX.Element => {
+  const more = accounts.length - UNTYPED_SHOWN;
+  return (
+    <div className="ledger-untyped-panel" role="region">
+      <h3>Accounts without a type</h3>
+      <p>
+        Some accounts in the ledger file have no account type. Pocket Ledger
+        needs the type of every account to show your balances and to tell
+        expenses, income and transfers apart.
+      </p>
+      <p>These accounts have no type:</p>
+      <ul>
+        {accounts.slice(0, UNTYPED_SHOWN).map((account) => (
+          <li key={account}>
+            <code>{account}</code>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? <p className="ledger-untyped-more">and {more} more</p> : null}
+      <p>
+        Set the <b>Account prefixes</b> in the settings to match their names, or
+        declare their types in the ledger file (advanced, see{' '}
+        <a
+          className="external-link"
+          href={ACCOUNT_TYPES_DOC}
+          target="_blank"
+          rel="noopener"
+        >
+          account types
+        </a>
+        ). The dashboard appears once every account has a type.
+      </p>
+      <div className="ledger-untyped-buttons">
+        {onEditAsText ? (
+          <button type="button" onClick={onEditAsText}>
+            Edit as text
+          </button>
+        ) : null}
+        {onOpenSettings ? (
+          <button type="button" className="mod-cta" onClick={onOpenSettings}>
+            Open settings
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/** ChartPlaceholder stands in for the chart while the ledger is empty. */
+const ChartPlaceholder = (): JSX.Element => (
+  <div className="ledger-chart-placeholder">Your chart appears here</div>
+);
+
 export const LedgerDashboard: React.FC<{
   settings: ISettings;
   txCache: TransactionCache;
   updater: LedgerModifier;
   registerLeaveGuard?: (guard: LeaveGuard | null) => void;
+  // The example banner's button (see ExampleBanner).
+  onStartOwnLedger?: () => void;
+  // The buttons of the panel shown while accounts have no type (see
+  // UntypedAccountsPanel).
+  onEditAsText?: () => void;
+  onOpenSettings?: () => void;
 }> = (props): JSX.Element => {
   if (!props.txCache) {
     return <p>Loading...</p>;
   }
+  const untyped = untypedAccounts(props.txCache);
+  if (untyped.length > 0) {
+    return (
+      <UntypedAccountsPanel
+        accounts={untyped}
+        onEditAsText={props.onEditAsText}
+        onOpenSettings={props.onOpenSettings}
+      />
+    );
+  }
+  const banner =
+    props.txCache.isExample && props.onStartOwnLedger ? (
+      <ExampleBanner onStart={props.onStartOwnLedger} />
+    ) : null;
 
   // Cards open their edit form in place; the provider keeps one open at a
   // time across the transaction and recurring lists.
@@ -66,6 +174,7 @@ export const LedgerDashboard: React.FC<{
       updater={props.updater}
       registerLeaveGuard={props.registerLeaveGuard}
     >
+      {banner}
       {Platform.isMobile ? (
         <MobileDashboard
           settings={props.settings}
@@ -166,6 +275,9 @@ const MobileDashboard: React.FC<{
 }> = (props): JSX.Element => {
   const dailyAccountBalanceMap = useDailyAccountBalanceMap(props.txCache);
   const editor = useInlineEditor();
+  // The ledger button, and the empty ledger's "Add initial balances".
+  const add = (): void =>
+    editor ? editor.request(NEW_KEY) : props.updater.openExpenseModal('new');
   const {
     dateRange,
     setDateRange,
@@ -226,7 +338,9 @@ const MobileDashboard: React.FC<{
         <ParseErrors txCache={props.txCache} />
       ) : null}
 
-      {selectedAccounts.length === 0 ? (
+      {ledgerIsEmpty(props.txCache) ? (
+        <ChartPlaceholder />
+      ) : selectedAccounts.length === 0 ? (
         <NetWorthVisualization
           dailyAccountBalanceMap={dailyAccountBalanceMap}
           startDate={startDate}
@@ -258,17 +372,14 @@ const MobileDashboard: React.FC<{
         search={search}
         onSearchChange={setSearch}
         onToggleToken={toggleToken}
-        onAdd={() =>
-          editor
-            ? editor.request(NEW_KEY)
-            : props.updater.openExpenseModal('new')
-        }
+        onAdd={add}
       />
       <h2>Transactions</h2>
       <TransactionList
         currencySymbol={props.settings.currencySymbol}
         settings={props.settings}
         showFuture={dateRange === 'all'}
+        onAdd={add}
         txCache={props.txCache}
         updater={props.updater}
         selectedAccounts={selectedAccounts}
@@ -298,6 +409,9 @@ const DesktopDashboard: React.FC<{
 }> = (props): JSX.Element => {
   const dailyAccountBalanceMap = useDailyAccountBalanceMap(props.txCache);
   const editor = useInlineEditor();
+  // The ledger button, and the empty ledger's "Add initial balances".
+  const add = (): void =>
+    editor ? editor.request(NEW_KEY) : props.updater.openExpenseModal('new');
   const {
     dateRange,
     setDateRange,
@@ -350,7 +464,9 @@ const DesktopDashboard: React.FC<{
           {props.txCache.parsingErrors.length > 0 ? (
             <ParseErrors txCache={props.txCache} />
           ) : null}
-          {selectedAccounts.length === 0 ? (
+          {ledgerIsEmpty(props.txCache) ? (
+            <ChartPlaceholder />
+          ) : selectedAccounts.length === 0 ? (
             <NetWorthVisualization
               dailyAccountBalanceMap={dailyAccountBalanceMap}
               startDate={startDate}
@@ -381,17 +497,14 @@ const DesktopDashboard: React.FC<{
             search={search}
             onSearchChange={setSearch}
             onToggleToken={toggleToken}
-            onAdd={() =>
-              editor
-                ? editor.request(NEW_KEY)
-                : props.updater.openExpenseModal('new')
-            }
+            onAdd={add}
           />
           <h2>Transactions</h2>
           <TransactionList
             currencySymbol={props.settings.currencySymbol}
             settings={props.settings}
             showFuture={dateRange === 'all'}
+            onAdd={add}
             pageSize={20}
             txCache={props.txCache}
             updater={props.updater}

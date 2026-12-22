@@ -3,6 +3,7 @@ import {
   GAP,
   intersects,
   MARGIN,
+  mergeRects,
   placeCard,
   roundedRectPath,
   shiftToFit,
@@ -44,6 +45,53 @@ describe('unionRect', () => {
 
   test('is null for none', () => {
     expect(unionRect([])).toBeNull();
+  });
+});
+
+describe('mergeRects', () => {
+  test('joins rectangles that overlap or touch', () => {
+    // Two buttons above each other in the sidebar, with their padding.
+    expect(
+      mergeRects([
+        { left: 0, top: 0, width: 40, height: 40 },
+        { left: 0, top: 36, width: 40, height: 40 },
+      ]),
+    ).toEqual([{ left: 0, top: 0, width: 40, height: 76 }]);
+    expect(
+      mergeRects([
+        { left: 0, top: 0, width: 10, height: 10 },
+        { left: 10, top: 0, width: 10, height: 10 },
+      ]),
+    ).toEqual([{ left: 0, top: 0, width: 20, height: 10 }]);
+  });
+
+  test('joins rectangles up to the gap apart', () => {
+    const rects = [
+      { left: 0, top: 0, width: 10, height: 10 },
+      { left: 0, top: 16, width: 10, height: 10 },
+    ];
+    expect(mergeRects(rects, 6)).toEqual([
+      { left: 0, top: 0, width: 10, height: 26 },
+    ]);
+    expect(mergeRects(rects, 5)).toEqual(rects);
+  });
+
+  test('keeps rectangles apart that do not', () => {
+    const apart = [
+      { left: 0, top: 0, width: 10, height: 10 },
+      { left: 0, top: 30, width: 10, height: 10 },
+    ];
+    expect(mergeRects(apart)).toEqual(apart);
+  });
+
+  test('joins chains, whatever their order', () => {
+    expect(
+      mergeRects([
+        { left: 0, top: 0, width: 10, height: 10 },
+        { left: 0, top: 40, width: 10, height: 10 },
+        { left: 0, top: 10, width: 10, height: 30 },
+      ]),
+    ).toEqual([{ left: 0, top: 0, width: 10, height: 50 }]);
   });
 });
 

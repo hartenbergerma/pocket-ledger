@@ -3,6 +3,7 @@ import LedgerPlugin from './main';
 import { EnhancedTransaction } from './parser';
 import { RecurringTransaction } from './recurring';
 import { emptyTransaction } from './transaction-utils';
+import type { OwnLedgerStart } from './tutorial';
 import { EditTransaction } from './ui/EditTransaction';
 import {
   keyboardOpen,
@@ -76,6 +77,45 @@ export class ConfirmModal extends Modal {
     if (!this.confirmed) {
       this.onCancel?.();
     }
+  };
+}
+
+/**
+ * StartOwnLedgerModal offers the two ways to replace the example ledger with
+ * one's own: start from scratch, or paste a ledger one already has.
+ */
+export class StartOwnLedgerModal extends Modal {
+  private readonly onChoose: (choice: OwnLedgerStart) => void;
+
+  constructor(app: App, onChoose: (choice: OwnLedgerStart) => void) {
+    super(app);
+    this.onChoose = onChoose;
+  }
+
+  public onOpen = (): void => {
+    this.modalEl.addClass('ledger-start-modal');
+    this.titleEl.setText('Start your own ledger');
+    const choices = this.contentEl.createDiv({ cls: 'ledger-start-choices' });
+    const choice = (text: string, value: OwnLedgerStart): void => {
+      const button = choices.createEl('button', { text, cls: 'mod-cta' });
+      button.addEventListener('click', () => {
+        this.close();
+        this.onChoose(value);
+      });
+    };
+    choice('Start from scratch', 'scratch');
+    choice('Paste a ledger you already have', 'paste');
+
+    const buttonContainer = this.contentEl.createDiv({
+      cls: 'modal-button-container',
+    });
+    buttonContainer
+      .createEl('button', { text: 'Cancel' })
+      .addEventListener('click', () => this.close());
+  };
+
+  public onClose = (): void => {
+    this.contentEl.empty();
   };
 }
 
@@ -217,8 +257,6 @@ export class AddExpenseModal extends Modal {
         autoFocus: this.operation === 'new',
         updater: this.updater,
         txCache: this.plugin.txCache,
-        incomeAccountsPrefix: this.plugin.settings.incomeAccountsPrefix,
-        expenseAccountsPrefix: this.plugin.settings.expenseAccountsPrefix,
         onDirtyChange: (dirty: boolean) => {
           this.dirty = dirty;
         },

@@ -16,6 +16,7 @@ import {
   searchableRecurring,
 } from '../transaction-utils';
 import {
+  AccountsText,
   CARD_GAP,
   cardEditProps,
   CardFormTitle,
@@ -25,6 +26,7 @@ import {
   cardListProps,
   cardListStyles,
   compactChoice,
+  FromToLabels,
   fromToLabels,
   kindLabel,
   useCardLayout,
@@ -51,7 +53,7 @@ const summarize = (rt: RecurringTransaction): string =>
 const accountsFor = (
   rt: RecurringTransaction,
   segments: number,
-): { from: string; to: string } => {
+): FromToLabels => {
   const accountLines = rt.expenselines.filter(
     (line): line is EnhancedExpenseLine => 'account' in line,
   );
@@ -220,16 +222,16 @@ interface RecurringRow {
   total: string;
   kindClass: string;
   kindTitle: string;
-  from: string;
-  to: string;
+  accounts: FromToLabels;
   summary: string;
 }
 
 /**
  * RecurringAverage renders a short summary of the average monthly recurring
  * expenses and income, e.g. "Ø $1500/month expenses · $3000/month income".
- * Expenses and income are classified by the account prefixes in the plugin
- * settings. Renders nothing when both averages round to zero.
+ * Expenses and income are classified by account type (see
+ * TransactionCache.accountType). Renders nothing when both averages round to
+ * zero.
  */
 const RecurringAverage: React.FC<{
   txCache: TransactionCache;
@@ -239,14 +241,9 @@ const RecurringAverage: React.FC<{
     () =>
       averageMonthlyRecurringTotals(
         txCache.recurringTransactions,
-        settings.incomeAccountsPrefix,
-        settings.expenseAccountsPrefix,
+        txCache.accountType,
       ),
-    [
-      txCache.recurringTransactions,
-      settings.incomeAccountsPrefix,
-      settings.expenseAccountsPrefix,
-    ],
+    [txCache.recurringTransactions, txCache.accountType],
   );
 
   const expenses = Math.round(totals.expenses);
@@ -281,23 +278,18 @@ const useRecurringRows = (
     const country = settings.holidayCountry;
     return txCache.recurringTransactions
       .map((rt): RecurringRow => {
-        const { from, to } = accountsFor(rt, settings.accountNameSegments);
+        const accounts = accountsFor(rt, settings.accountNameSegments);
         const dueDate = effectiveDueDate(rt, country);
         const tx = materializeTransaction(rt, dueDate);
-        const kind = getTransactionKind(
-          tx,
-          settings.incomeAccountsPrefix,
-          settings.expenseAccountsPrefix,
-        );
+        const kind = getTransactionKind(tx, txCache.accountType);
         return {
           rt,
           dueDate,
           due: isDue(rt, today, country),
-          total: getTotal(tx, settings.currencySymbol),
+          total: getTotal(tx, settings.currencySymbol, txCache.accountType),
           kindClass: `ledger-kind-${kind}`,
           kindTitle: kindLabel(kind),
-          from,
-          to,
+          accounts,
           summary: summarize(rt),
         };
       })
@@ -308,8 +300,7 @@ const useRecurringRows = (
     txCache.recurringTransactions,
     settings.holidayCountry,
     settings.currencySymbol,
-    settings.incomeAccountsPrefix,
-    settings.expenseAccountsPrefix,
+    txCache.accountType,
     settings.accountNameSegments,
   ]);
 
@@ -360,7 +351,10 @@ interface RecurringParts {
  * markup is used both for the visible card (in any layout) and for the hidden
  * measuring copy.
  */
-const recurringParts = (row: RecurringRow): RecurringParts => ({
+const recurringParts = (
+  row: RecurringRow,
+  measuring?: boolean,
+): RecurringParts => ({
   date: (
     <span className="ledger-card-date" data-measure="date">
       {row.dueDate}
@@ -381,25 +375,25 @@ const recurringParts = (row: RecurringRow): RecurringParts => ({
     </span>
   ),
   accounts: (inline: boolean) => (
-    <span
-      className={`ledger-card-text ledger-card-accounts${
-        inline ? ' is-inline' : ''
-      }`}
-      data-measure="accounts"
-    >
-      <span>{row.from} ➜</span>
-      <span>{row.to}</span>
-    </span>
+    <AccountsText
+      labels={row.accounts}
+      inline={inline}
+      measuring={measuring}
+      measureAs="accounts"
+    />
   ),
   // Medium: the schedule and the accounts share the line below the payee.
   details: (
-    <span className="ledger-card-text ledger-card-accounts is-inline">
-      <span className="ledger-recurring-details-schedule">
-        <ScheduleLabel summary={row.summary} />
-      </span>
-      <span>{row.from} ➜</span>
-      <span>{row.to}</span>
-    </span>
+    <AccountsText
+      labels={row.accounts}
+      inline
+      measuring={measuring}
+      prefix={
+        <span className="ledger-recurring-details-schedule">
+          <ScheduleLabel summary={row.summary} />
+        </span>
+      }
+    />
   ),
   total: (
     <span className="ledger-card-total" data-measure="total">
@@ -591,7 +585,7 @@ export const RecurringList: React.FC<{
       ) : null}
       <div className="ledger-card-measure" ref={measureRef} aria-hidden="true">
         {visible.map((row) => {
-          const parts = recurringParts(row);
+          const parts = recurringParts(row, true);
           return (
             <div key={row.rt.id} className={row.kindClass}>
               {parts.date}

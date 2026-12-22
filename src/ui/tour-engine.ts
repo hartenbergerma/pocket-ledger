@@ -74,6 +74,33 @@ export const unionRect = (rects: Rect[]): Rect | null => {
   return { left, top, width: right - left, height: bottom - top };
 };
 
+const near = (a: Rect, b: Rect, gap: number): boolean =>
+  a.left <= b.left + b.width + gap &&
+  b.left <= a.left + a.width + gap &&
+  a.top <= b.top + b.height + gap &&
+  b.top <= a.top + a.height + gap;
+
+/**
+ * mergeRects joins rectangles that overlap, touch or are at most `gap` apart
+ * into the rectangle that contains them, so that elements side by side (such
+ * as two buttons in the sidebar) get one highlight rather than two crossing
+ * ones.
+ */
+export const mergeRects = (rects: Rect[], gap = 0): Rect[] => {
+  const merged = [...rects];
+  for (let i = 0; i < merged.length; i++) {
+    for (let j = i + 1; j < merged.length; j++) {
+      if (near(merged[i], merged[j], gap)) {
+        merged[i] = unionRect([merged[i], merged[j]]) as Rect;
+        merged.splice(j, 1);
+        // The larger rectangle may now touch one checked before.
+        j = i;
+      }
+    }
+  }
+  return merged;
+};
+
 /** Whether `rect` is at least partly inside `area`. */
 export const intersects = (rect: Rect, area: Area): boolean =>
   rect.left < area.right &&

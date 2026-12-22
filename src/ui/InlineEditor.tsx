@@ -242,8 +242,6 @@ export const InlineForm: React.FC<{
         operation={props.operation}
         updater={props.updater}
         txCache={props.txCache}
-        incomeAccountsPrefix={props.settings.incomeAccountsPrefix}
-        expenseAccountsPrefix={props.settings.expenseAccountsPrefix}
         onDirtyChange={props.editor.setDirty}
         close={props.editor.closeNow}
         onCancel={() => props.editor.request(null)}
