@@ -1,6 +1,6 @@
 {
   "name": "pocket-ledger",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Plain text accounting in your vault: a dashboard with charts, quick entry with smart suggestions, recurring transactions and tags. Compatible with Ledger and hledger.",
   "main": "main.js",
   "scripts": {
