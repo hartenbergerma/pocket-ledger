@@ -292,7 +292,7 @@ const BriefcaseIcon = (): JSX.Element => (
 const weekdayShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const workdaysText =
-  'Workdays only: dates on weekends and public holidays move to the next working day.';
+  'Workdays only: dates on weekends and bank holidays move to the next working day.';
 
 /**
  * RepeatChip turns the recurrence on and off. It sits in the form's chip row
