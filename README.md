@@ -3,9 +3,9 @@
 Track your money in Obsidian, using the open [Ledger](https://www.ledger-cli.org) format in a plain text file in your vault. Pocket Ledger gives
 you a dashboard with interactive charts, a user-friendly way to add and edit transactions (including recurring ones), as well as features like adding tags and attachments. No prior knowledge of Ledger is needed: a guided tour on an example ledger shows you around and helps you start your own.
 
-![The Pocket Ledger desktop dashboard: accounts, net worth chart and transactions](resources/screenshots/dashboard.png)
+![The Pocket Ledger desktop dashboard: accounts, net worth chart and transactions](resources/screenshots/desktop-1-dashboard.png)
 
-![Pocket Ledger on a phone: the dashboard and the add transaction sheet](resources/screenshots/mobile.png)
+![Pocket Ledger on a phone: the dashboard, and a grocery purchase paid in cash and by credit card being added](resources/screenshots/mobile.png)
 
 ## Features
 
@@ -17,7 +17,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 - View all your accounts with their current balance
 - Works on desktop, tablet and phone, with layouts that adapt to the space available
 
-![Food and Transport picked in the account tree, their monthly spending as bars, and October clicked to list its transactions](resources/screenshots/account-chart.png)
+![Food, Transport and Utilities picked in the account tree, their monthly spending as stacked bars, and October clicked to list its transactions](resources/screenshots/desktop-2-spending-chart.png)
 
 ### Quick entry
 
@@ -26,7 +26,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 - Auto-fill of accounts for recurring payees
 - Edit or delete any past transaction via the dashboard
 
-![The add transaction form suggesting "Corner Grocery" for the misspelled "grocry"](resources/screenshots/add-transaction.png)
+![The add transaction form: a dinner at Luigi's Trattoria paid by credit card and in cash, the restaurant's amount filled in to balance, tagged date-night](resources/screenshots/desktop-3-add-transaction.png)
 
 ### Search and tags
 
@@ -42,7 +42,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 - Automatically shift recurring transactions due date to the next working day (optional)
 - See your average monthly recurring income and expenses
 
-![Recurring transactions with their schedules, the monthly averages, and a due subscription waiting to be added or skipped](resources/screenshots/recurring.png)
+![Recurring transactions with their schedules, the monthly averages, and a due subscription waiting to be added or skipped](resources/screenshots/desktop-4-recurring.png)
 
 ### Attachments
 
