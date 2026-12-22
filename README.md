@@ -108,7 +108,9 @@ Switching back to reading view returns to the dashboard.
   [Setting up your accounts](#setting-up-your-accounts).
 - **Account name segments**: show account names in full in the dashboard, or only their last
   parts (`Groceries` instead of `Expenses:Food:Groceries`).
-- **Regional Calendar**: select your country to make Pocket Ledger aware of regional holidays
+- **Bank days**: select your region so that recurring transactions can move from
+  weekends and bank holidays to the next working day. Euro countries share one
+  entry, **Euro area (SEPA)**.
 
 ## How your data is stored
 
@@ -156,3 +158,15 @@ by Tony Grosinger.
 ## License
 
 [GPL-3.0](LICENSE)
+
+### Third-party licenses
+
+The released `main.js` includes open source packages under the MIT, ISC,
+BSD-3-Clause and Apache-2.0 licenses. Their copyright notices and license texts
+are at the top of that file.
+
+The public holiday data comes from
+[date-holidays](https://github.com/commenthol/date-holidays) and is based on
+Wikipedia articles. It is not covered by the GPL and remains available under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The articles
+are listed in the same notices.

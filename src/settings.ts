@@ -1,3 +1,5 @@
+import { bankDayCalendar } from './holidays';
+
 const defaultSettings: ISettings = {
   tutorialIndex: 0,
 
@@ -29,9 +31,10 @@ export interface ISettings {
   liabilityAccountsPrefix: string;
 
   /**
-   * holidayCountry is the ISO country code used to look up public holidays when
+   * holidayCountry is the ISO country code used to look up bank holidays when
    * adjusting a recurring transaction's date onto a working day. An empty string
-   * means only weekends are treated as non-working days.
+   * means only weekends are treated as non-working days; `TARGET` stands for the
+   * euro area's bank days.
    */
   holidayCountry: string;
 
@@ -52,4 +55,8 @@ export interface ISettings {
 
 export const settingsWithDefaults = (
   settings: Partial<ISettings>,
-): ISettings => ({ ...defaultSettings, ...settings });
+): ISettings => {
+  const merged = { ...defaultSettings, ...settings };
+  // Euro countries used to be offered one by one.
+  return { ...merged, holidayCountry: bankDayCalendar(merged.holidayCountry) };
+};

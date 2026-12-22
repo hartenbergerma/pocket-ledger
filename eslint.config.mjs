@@ -12,6 +12,7 @@ export default defineConfig([
     'yarn',
     'yarn-cache',
     'rollup.config.js',
+    'scripts',
     'jest.config.js',
     'babel.config.json',
     'eslint.config.mjs',

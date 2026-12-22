@@ -4,6 +4,7 @@ import json from '@rollup/plugin-json';
 import replace from "@rollup/plugin-replace";
 import resolve from '@rollup/plugin-node-resolve';
 import typescript from '@rollup/plugin-typescript';
+import thirdPartyNotices from './scripts/third-party-notices';
 import { env } from "process";
 
 const isProd = env.BUILD === 'production';
@@ -41,5 +42,7 @@ export default {
       babelHelpers: 'bundled',
     }),
     commonjs(),
+    // Only in production: adding lines would shift the development source map.
+    isProd && thirdPartyNotices(),
   ],
 };

@@ -137,11 +137,10 @@ export class SettingsTab extends PluginSettingTab {
         heading: 'Recurring transactions',
         items: [
           {
-            name: 'Holiday country',
+            name: 'Bank days',
             desc:
-              'Country whose public holidays are used when a recurring ' +
-              'transaction is set to move onto the next working day. ' +
-              'Weekends are always treated as non-working days.',
+              'Region whose bank days are used when a recurring transaction ' +
+              'is set to move onto the next working day.',
             control: {
               type: 'dropdown',
               key: 'holidayCountry',

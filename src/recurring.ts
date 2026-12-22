@@ -55,8 +55,8 @@ export interface RecurringTransaction {
   endDate?: string;
 
   /**
-   * When true, an occurrence that lands on a weekend or public holiday is moved
-   * forward to the next working day (see the holiday country setting).
+   * When true, an occurrence that lands on a weekend or bank holiday is moved
+   * forward to the next working day (see the Bank days setting).
    */
   adjustToWorkday: boolean;
 
