@@ -2,6 +2,7 @@ import {
   AccountSelection,
   countSelectedInside,
   isFiltered,
+  listedAccounts,
   NET_WORTH_ONLY,
   selectionCount,
   toggleAccount,
@@ -412,12 +413,16 @@ export const AccountsList: React.FC<{
   setSelection: React.Dispatch<React.SetStateAction<AccountSelection>>;
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
   currencySymbol: string;
+  // Whether equity accounts are listed (see listedAccounts).
+  showEquity: boolean;
 }> = (props): JSX.Element => {
   const data = React.useMemo(() => {
     const nodes: Node[] = [];
-    props.txCache.accounts.forEach((account: string) => {
-      makeAccountTree(nodes, dealiasAccount(account, props.txCache.aliases));
-    });
+    listedAccounts(props.txCache, props.selection, props.showEquity).forEach(
+      (account) => {
+        makeAccountTree(nodes, dealiasAccount(account, props.txCache.aliases));
+      },
+    );
     sortAccountTree(nodes);
 
     // The top level starts expanded on desktop, but everything starts collapsed
@@ -426,7 +431,7 @@ export const AccountsList: React.FC<{
       nodes.forEach((node) => (node.expanded = true));
     }
     return nodes;
-  }, [props.txCache]);
+  }, [props.txCache, props.selection, props.showEquity]);
 
   const balances = useCurrentBalances(props.dailyAccountBalanceMap);
   const netWorth = useCurrentNetWorth(

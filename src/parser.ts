@@ -511,18 +511,10 @@ const isUnderPrefix = (account: string, prefix: string): boolean => {
 };
 
 /**
- * isEquityByName tells whether an account is named as equity, as hledger
- * recognises it: "Equity" or one of its subaccounts, in any capitals.
- */
-const isEquityByName = (account: string): boolean =>
-  /^equity(:|$)/i.test(account);
-
-/**
  * makeAccountTypeLookup creates a function which categorizes an account name.
  * Types declared on `account` directives take precedence and are inherited by
  * subaccounts, as in hledger. Accounts without a declared type fall back to
- * matching the account name prefixes from the plugin settings, and accounts
- * under "Equity" (which has no prefix setting) are equity.
+ * matching the account name prefixes from the plugin settings.
  */
 export const makeAccountTypeLookup = (
   accountDeclarations: AccountDeclaration[],
@@ -557,7 +549,7 @@ export const makeAccountTypeLookup = (
       return 'income';
     } else if (isUnderPrefix(account, settings.liabilityAccountsPrefix)) {
       return 'liability';
-    } else if (isEquityByName(account)) {
+    } else if (isUnderPrefix(account, settings.equityAccountsPrefix)) {
       return 'equity';
     }
     return 'unknown';

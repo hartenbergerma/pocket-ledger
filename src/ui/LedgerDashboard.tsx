@@ -460,6 +460,7 @@ const MobileDashboard: React.FC<{
           setSelection={setSelection}
           dailyAccountBalanceMap={dailyAccountBalanceMap}
           currencySymbol={props.settings.currencySymbol}
+          showEquity={props.settings.showEquityAccounts}
         />
       ) : null}
 
@@ -587,6 +588,7 @@ const DesktopDashboard: React.FC<{
             setSelection={setSelection}
             dailyAccountBalanceMap={dailyAccountBalanceMap}
             currencySymbol={props.settings.currencySymbol}
+            showEquity={props.settings.showEquityAccounts}
           />
         </FlexSidebar>
         <MainColumn>

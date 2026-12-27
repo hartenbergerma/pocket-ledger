@@ -923,13 +923,21 @@ D $1000.00
       expect(accountType('Expenses:Food')).toBe('expense');
       expect(accountType('Checking')).toBe('unknown');
     });
-    test('equity is recognised by name, in any capitals', () => {
-      const accountType = makeAccountTypeLookup([], new Map(), settings);
-      expect(accountType('Equity:Opening Balances')).toBe('equity');
-      expect(accountType('equity')).toBe('equity');
-      expect(accountType('EquityOther')).toBe('unknown');
+    test('equity is recognised by its prefix, like the other types', () => {
+      const byDefault = makeAccountTypeLookup([], new Map(), settings);
+      expect(byDefault('Equity:Opening Balances')).toBe('equity');
+      expect(byDefault('Equity')).toBe('equity');
+      expect(byDefault('equity')).toBe('unknown');
+      expect(byDefault('EquityOther')).toBe('unknown');
+
+      const own = makeAccountTypeLookup([], new Map(), {
+        ...settings,
+        equityAccountsPrefix: 'Eigenkapital',
+      });
+      expect(own('Eigenkapital:Opening Balances')).toBe('equity');
+      expect(own('Equity:Opening Balances')).toBe('unknown');
     });
-    test('a prefix set in the settings comes before equity by name', () => {
+    test('the other prefixes come before the equity prefix', () => {
       const accountType = makeAccountTypeLookup([], new Map(), {
         ...settings,
         assetAccountsPrefix: 'Equity',

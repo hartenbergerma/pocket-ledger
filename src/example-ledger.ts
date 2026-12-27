@@ -11,9 +11,6 @@ import type { Moment } from 'moment';
 /** The first line of the example ledger. */
 export const EXAMPLE_MARKER = '; Pocket Ledger example ledger.';
 
-/** The account the initial balances are booked against. */
-export const OPENING_BALANCES_ACCOUNT = 'Equity:Opening Balances';
-
 /** The payee the initial balances form starts with. */
 export const INITIAL_BALANCES_PAYEE = 'Initial balances';
 
@@ -26,6 +23,10 @@ export const isBlankLedger = (contents: string): boolean =>
   contents.trim() === '';
 
 const prefix = (value: string): string => value.replace(/:+$/, '');
+
+/** The account the initial balances are booked against. */
+export const openingBalancesAccount = (settings: ISettings): string =>
+  `${prefix(settings.equityAccountsPrefix)}:Opening Balances`;
 
 /**
  * exampleLedger returns the example ledger's contents, with the account
@@ -61,7 +62,7 @@ export const exampleLedger = (settings: ISettings, today: Moment): string => {
 ; names, separated by colons.
 
 ${daysAgo(28)} ${INITIAL_BALANCES_PAYEE}
-    ${OPENING_BALANCES_ACCOUNT}
+    ${openingBalancesAccount(settings)}
     ${assets}:Checking    ${$}2450.00
     ${assets}:Savings    ${$}8500.00
     ${assets}:Cash    ${$}60.00

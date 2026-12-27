@@ -3,6 +3,7 @@ import {
   exampleLedger,
   isBlankLedger,
   isExampleLedger,
+  openingBalancesAccount,
 } from '../src/example-ledger';
 import { isInitialBalancesTransaction } from '../src/form-utils';
 import { parse } from '../src/parser';
@@ -32,7 +33,8 @@ describe('exampleLedger()', () => {
     );
     expect(first).toBeDefined();
     expect(
-      first && isInitialBalancesTransaction(first, txCache.accountType),
+      first &&
+        isInitialBalancesTransaction(first, openingBalancesAccount(settings)),
     ).toBe(true);
     // As the form writes them: the equity line on top, its amount derived.
     expect(first?.value.expenselines[0]).toMatchObject({
@@ -56,11 +58,13 @@ describe('exampleLedger()', () => {
     const settings = settingsWithDefaults({
       assetAccountsPrefix: 'Vermögen',
       expenseAccountsPrefix: 'Ausgaben:',
+      equityAccountsPrefix: 'Eigenkapital:',
       currencySymbol: '€',
     });
     const contents = exampleLedger(settings, today);
     expect(contents).toContain('Vermögen:Checking    €2450.00');
     expect(contents).toContain('Ausgaben:Food:Groceries');
+    expect(contents).toContain('    Eigenkapital:Opening Balances\n');
     const txCache = parse(contents, settings);
     expect(txCache.assetAccounts).toContain('Vermögen:Savings');
     expect(txCache.expenseAccounts).toContain('Ausgaben:Housing:Rent');

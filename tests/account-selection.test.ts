@@ -2,11 +2,17 @@ import {
   AccountSelection,
   countSelectedInside,
   isFiltered,
+  listedAccounts,
   NET_WORTH_ONLY,
   selectionCount,
   toggleAccount,
   toggleNetWorth,
 } from '../src/account-selection';
+import { parse } from '../src/parser';
+import { settingsWithDefaults } from '../src/settings';
+import * as moment from 'moment';
+
+window.moment = moment;
 
 const checking = 'Assets:Checking';
 const groceries = 'Expenses:Food:Groceries';
@@ -60,5 +66,47 @@ describe('account selection', () => {
     // Neither the account itself nor one that only starts with its name.
     expect(countSelectedInside(selection, 'Expenses:Food')).toBe(1);
     expect(countSelectedInside(selection, 'Income')).toBe(0);
+  });
+});
+
+describe('listedAccounts()', () => {
+  const txCache = parse(
+    [
+      'account Equity',
+      'account Kapital ; type: E',
+      '',
+      '2026-01-01 Initial balances',
+      '    Equity:Opening Balances',
+      '    Assets:Checking    $100.00',
+      '    Liabilities:Credit Card    $-20.00',
+      '',
+      '2026-01-02 Withdrawal',
+      '    Assets:Checking    $-10.00',
+      '    Kapital:Privat',
+    ].join('\n'),
+    settingsWithDefaults({}),
+  );
+  const others = ['Assets:Checking', 'Liabilities:Credit Card'];
+
+  test('leaves out equity accounts, by prefix and by declared type', () => {
+    expect(listedAccounts(txCache, NET_WORTH_ONLY, false)).toEqual(others);
+  });
+
+  test('lists every account with the setting on', () => {
+    expect(listedAccounts(txCache, NET_WORTH_ONLY, true)).toEqual(
+      txCache.accounts,
+    );
+    expect(txCache.accounts).toContain('Equity:Opening Balances');
+  });
+
+  test('keeps equity accounts listed while one is selected', () => {
+    const select = (account: string): AccountSelection =>
+      toggleAccount(NET_WORTH_ONLY, account);
+    ['Equity:Opening Balances', 'Equity', 'Kapital:Privat'].forEach((a) =>
+      expect(listedAccounts(txCache, select(a), false)).toEqual(
+        txCache.accounts,
+      ),
+    );
+    expect(listedAccounts(txCache, select(checking), false)).toEqual(others);
   });
 });

@@ -1,3 +1,4 @@
+import { openingBalancesAccount } from '../example-ledger';
 import { LedgerModifier } from '../file-interface';
 import { isInitialBalancesTransaction, ledgerIsEmpty } from '../form-utils';
 import {
@@ -364,7 +365,10 @@ export const TransactionEntry: React.FC<{
       <div className="ledger-card is-editing">
         <CardFormTitle
           title={
-            isInitialBalancesTransaction(props.tx, props.txCache.accountType)
+            isInitialBalancesTransaction(
+              props.tx,
+              openingBalancesAccount(props.settings),
+            )
               ? 'Edit initial balances'
               : 'Edit transaction'
           }

@@ -1,6 +1,6 @@
 import {
   INITIAL_BALANCES_PAYEE,
-  OPENING_BALANCES_ACCOUNT,
+  openingBalancesAccount,
 } from '../example-ledger';
 import { LedgerModifier } from '../file-interface';
 import {
@@ -10,7 +10,6 @@ import {
   accountToSave,
   Direction,
   directionOf,
-  equityFirst,
   FILL_FORM_EVENT,
   formatAmountInput,
   FormFill,
@@ -22,6 +21,7 @@ import {
   linesBalance,
   nextEmptyField,
   normalizeAmountInput,
+  openingBalancesFirst,
   otherDirection,
   prefixSuggestions,
   resolveAccount,
@@ -101,8 +101,8 @@ import React from 'react';
  * also when the transaction is edited again.
  *
  * Initial balances (the first transaction of an empty ledger, and any
- * transaction with one equity account) use the same form with a few parts
- * fixed: the equity account is the first line and cannot be changed (its
+ * transaction with one line on the opening balances account) use the same form
+ * with a few parts fixed: that line is the first and cannot be changed (its
  * amount balances the others), every other line needs its amount, and the
  * tag, repeat and attachment are left out.
  */
@@ -474,21 +474,24 @@ export const EditTransaction: React.FC<{
       }
     : props.initialState;
 
+  // The account initial balances are booked against, e.g. "Equity:Opening
+  // Balances".
+  const openingBalances = openingBalancesAccount(props.updater.settings);
+
   // Initial balances: the first transaction of an empty ledger, or one with
-  // an equity account. Decided once, as the form opens.
+  // the opening balances account. Decided once, as the form opens.
   const [initialBalances] = React.useState<boolean>(() =>
     recurringEdit
       ? false
       : props.operation === 'new'
         ? ledgerIsEmpty(props.txCache)
-        : isInitialBalancesTransaction(effectiveInitial, accountType),
+        : isInitialBalancesTransaction(effectiveInitial, openingBalances),
   );
   // The equity line of initial balances, the first line, cannot be changed.
   const isLocked = (index: number): boolean => initialBalances && index === 0;
 
-  const isEquityLine = (line: Line): boolean =>
-    accountType(dealiasAccount(line.account, props.txCache.aliases)) ===
-    'equity';
+  const isOpeningLine = (line: Line): boolean =>
+    dealiasAccount(line.account, props.txCache.aliases) === openingBalances;
   const fileLines: Line[] = effectiveInitial.value.expenselines
     .filter((line): line is EnhancedExpenseLine => 'account' in line)
     .map((line, i): Line => ({
@@ -508,12 +511,12 @@ export const EditTransaction: React.FC<{
   const initialLines: Line[] = isNew
     ? initialBalances
       ? [
-          { ...emptyLine(0, 'out'), account: OPENING_BALANCES_ACCOUNT },
+          { ...emptyLine(0, 'out'), account: openingBalances },
           emptyLine(1, 'in'),
         ]
       : [emptyLine(0, 'out'), emptyLine(1, 'in')]
     : initialBalances
-      ? equityFirst(fileLines, isEquityLine)
+      ? openingBalancesFirst(fileLines, isOpeningLine)
       : fileLines;
 
   // How account names are checked and read (see accountNameError).
@@ -866,12 +869,18 @@ export const EditTransaction: React.FC<{
 
   // Every account field offers the same list, with the account prefixes
   // themselves, so there is something to pick before the ledger has
-  // accounts. Equity accounts are left out: only the initial balances use
-  // them, and there the equity line is fixed.
+  // accounts. The opening balances account is left out: only the initial
+  // balances use it, and there its line is fixed.
   const prefixes = nameContext.prefixes;
   const allAccounts = union(
-    props.txCache.accounts.filter((a) => accountType(a) !== 'equity'),
-    prefixSuggestions(prefixes, ['asset', 'liability', 'income', 'expense']),
+    props.txCache.accounts.filter((a) => a !== openingBalances),
+    prefixSuggestions(prefixes, [
+      'asset',
+      'liability',
+      'income',
+      'expense',
+      'equity',
+    ]),
   );
   // Initial balances are only entered for asset and liability accounts.
   const assetsAndLiabilities = union(

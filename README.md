@@ -71,7 +71,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 
 Ledger accounts consist of names separated by colons, from general to
 specific (like `Expenses:Food:Groceries`). The first part is the **account
-prefix**, which gives the account its **account type**. Pocket Ledger uses four
+prefix**, which gives the account its **account type**. Pocket Ledger uses five
 account types, with these account prefixes by default:
 
 | Account prefix | Description                                                 | Example                   |
@@ -80,6 +80,7 @@ account types, with these account prefixes by default:
 | `Liabilities`  | Debts owed by you or to you, such as credit cards and loans | `Liabilities:Credit Card` |
 | `Income`       | Sources of income, such as salary                           | `Income:Salary`           |
 | `Expenses`     | Spending categories                                         | `Expenses:Food:Groceries` |
+| `Equity`       | The counterpart of the initial balances                     | `Equity:Opening Balances` |
 
 To add an account simply use it in a transaction and make sure that it starts with one of the configured account prefixes. Want to use other names? Set the **account prefixes** in the settings.
 
@@ -104,8 +105,10 @@ Switching back to reading view returns to the dashboard.
 - **Ledger file**: the file Pocket Ledger reads, writes, and shows the dashboard for.
 - **Attachment folder**: where attached files are saved. If left empty this defaults to a `/ledger` folder in Obsidian's configured attachment folder.
 - **Account prefixes**: the first part of the account names of each account
-  type (default `Assets`, `Expenses`, `Income`, `Liabilities`); see
+  type (default `Assets`, `Expenses`, `Income`, `Liabilities`, `Equity`); see
   [Setting up your accounts](#setting-up-your-accounts).
+- **Show equity accounts**: list equity accounts in the account list of the
+  dashboard. Off by default, as most ledgers only use one for the initial balances.
 - **Account name segments**: show account names in full in the dashboard, or only their last
   parts (`Groceries` instead of `Expenses:Food:Groceries`).
 - **Bank days**: select your region so that recurring transactions can move from

@@ -124,12 +124,13 @@ export const formatAmountInput = (value: string): string => {
 
 /* ---------- Account names ---------- */
 
-/** The four account prefixes set in the settings, without a trailing colon. */
+/** The account prefixes set in the settings, without a trailing colon. */
 export interface AccountPrefixes {
   asset: string;
   liability: string;
   income: string;
   expense: string;
+  equity: string;
 }
 
 export const accountPrefixes = (settings: ISettings): AccountPrefixes => {
@@ -139,6 +140,7 @@ export const accountPrefixes = (settings: ISettings): AccountPrefixes => {
     liability: tidy(settings.liabilityAccountsPrefix),
     income: tidy(settings.incomeAccountsPrefix),
     expense: tidy(settings.expenseAccountsPrefix),
+    equity: tidy(settings.equityAccountsPrefix),
   };
 };
 
@@ -164,8 +166,8 @@ export const correctPrefixCase = (
   account: string,
   prefixes: AccountPrefixes,
 ): string => {
-  const { asset, liability, income, expense } = prefixes;
-  for (const prefix of [asset, liability, income, expense]) {
+  const { asset, liability, income, expense, equity } = prefixes;
+  for (const prefix of [asset, liability, income, expense, equity]) {
     if (prefix === '') {
       continue;
     }
@@ -289,6 +291,7 @@ export const subcategoryHint = (
     [prefixes.liability, 'Credit Card'],
     [prefixes.income, 'Salary'],
     [prefixes.expense, 'Food'],
+    [prefixes.equity, 'Withdrawals'],
   ];
   const match = examples.find(
     ([prefix]) => prefix !== '' && prefix === account,
@@ -315,26 +318,27 @@ const accountLines = (tx: EnhancedTransaction): EnhancedExpenseLine[] =>
 
 /**
  * isInitialBalancesTransaction tells whether a transaction records initial
- * balances: exactly one of its accounts is an equity account. Such a
- * transaction is edited in the initial balances form, with the equity account
- * as its fixed From. A transaction from a schedule is not one.
+ * balances: exactly one of its lines is on the opening balances account (see
+ * openingBalancesAccount). Such a transaction is edited in the initial balances
+ * form, with that line fixed. Other equity accounts are used like any account.
+ * A transaction from a schedule is not one.
  */
 export const isInitialBalancesTransaction = (
   tx: EnhancedTransaction,
-  accountType: AccountTypeLookup,
+  openingBalances: string,
 ): boolean =>
   !isRecurringInstance(tx) &&
-  accountLines(tx).filter((l) => accountType(l.dealiasedAccount) === 'equity')
+  accountLines(tx).filter((l) => l.dealiasedAccount === openingBalances)
     .length === 1;
 
 /**
- * equityFirst moves the line with the equity account to the front, where the
+ * openingBalancesFirst moves the opening balances line to the front, where the
  * initial balances form keeps it; the other lines keep their order.
  */
-export const equityFirst = <T>(
+export const openingBalancesFirst = <T>(
   lines: T[],
-  isEquity: (line: T) => boolean,
-): T[] => [...lines.filter(isEquity), ...lines.filter((l) => !isEquity(l))];
+  isOpening: (line: T) => boolean,
+): T[] => [...lines.filter(isOpening), ...lines.filter((l) => !isOpening(l))];
 
 /** A field of a line of the form. */
 export interface LineField {

@@ -10,6 +10,9 @@ const defaultSettings: ISettings = {
   expenseAccountsPrefix: 'Expenses',
   incomeAccountsPrefix: 'Income',
   liabilityAccountsPrefix: 'Liabilities',
+  equityAccountsPrefix: 'Equity',
+
+  showEquityAccounts: false,
 
   holidayCountry: '',
 
@@ -29,6 +32,14 @@ export interface ISettings {
   expenseAccountsPrefix: string;
   incomeAccountsPrefix: string;
   liabilityAccountsPrefix: string;
+  equityAccountsPrefix: string;
+
+  /**
+   * showEquityAccounts is whether the dashboard's account list shows equity
+   * accounts. Most ledgers only have the one the initial balances are booked
+   * against, which is of no use as a filter.
+   */
+  showEquityAccounts: boolean;
 
   /**
    * holidayCountry is the ISO country code used to look up bank holidays when

@@ -1,4 +1,5 @@
 import { findChildAccounts } from './balance-utils';
+import type { TransactionCache } from './parser';
 
 /**
  * AccountSelection is what the dashboard's account list has selected: any
@@ -59,3 +60,20 @@ export const countSelectedInside = (
   selection: AccountSelection,
   account: string,
 ): number => findChildAccounts(account, selection.accounts).length;
+
+/**
+ * listedAccounts returns the accounts the account list shows: all of them, or
+ * without showEquity all but the equity accounts. While an equity account is
+ * selected they stay listed, so that no active filter is out of sight.
+ */
+export const listedAccounts = (
+  txCache: Pick<TransactionCache, 'accounts' | 'accountType'>,
+  selection: AccountSelection,
+  showEquity: boolean,
+): string[] => {
+  const isEquity = (account: string): boolean =>
+    txCache.accountType(account) === 'equity';
+  return showEquity || selection.accounts.some(isEquity)
+    ? txCache.accounts
+    : txCache.accounts.filter((account) => !isEquity(account));
+};

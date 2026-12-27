@@ -569,10 +569,10 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
             <code>{expense}:Food:Groceries</code>
           </div>
           <p>
-            A new account must start with one of the four account prefixes set
-            in Pocket Ledger’s settings (currently: <code>{asset}</code>,{' '}
-            <code>{liability}</code>, <code>{income}</code>,{' '}
-            <code>{expense}</code>).
+            A new account must start with one of the account prefixes set in
+            Pocket Ledger’s settings, such as <code>{asset}</code>,{' '}
+            <code>{liability}</code>, <code>{income}</code> or{' '}
+            <code>{expense}</code>.
           </p>
         </>
       ),

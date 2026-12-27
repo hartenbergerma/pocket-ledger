@@ -90,8 +90,8 @@ export class SettingsTab extends PluginSettingTab {
             desc:
               'Accounts are grouped into a hierarchy by separating the parts ' +
               'with a colon, e.g. "Expenses:Food:Groceries". The prefixes ' +
-              'below tell which accounts are assets, expenses, income and ' +
-              'liabilities. Accounts declared in the ledger file with an ' +
+              'below tell which accounts are assets, expenses, income, ' +
+              'liabilities and equity. Accounts declared in the ledger file with an ' +
               'account directive and a "type:" tag (e.g. "account Cash  ; ' +
               'type: A") use their declared type instead.',
           },
@@ -114,6 +114,26 @@ export class SettingsTab extends PluginSettingTab {
             name: 'Liability account prefix',
             desc: prefixDesc('Liabilities', 'l'),
             control: { type: 'text', key: 'liabilityAccountsPrefix' },
+          },
+          {
+            name: 'Equity account prefix',
+            desc: prefixDesc('Equity', 'q'),
+            control: {
+              type: 'text',
+              key: 'equityAccountsPrefix',
+              // The initial balances are booked against an equity account.
+              validate: (value) =>
+                value.replace(/:+$/, '').trim() === ''
+                  ? 'Enter the equity account prefix.'
+                  : '',
+            },
+          },
+          {
+            name: 'Show equity accounts',
+            desc:
+              'Lists equity accounts, such as the one used for the initial ' +
+              'balances, in the account list of the dashboard.',
+            control: { type: 'toggle', key: 'showEquityAccounts' },
           },
           {
             name: 'Account name segments',
@@ -187,11 +207,15 @@ export class SettingsTab extends PluginSettingTab {
         settings.accountNameSegments =
           segmentChoices.find(([choice]) => choice === text)?.[1] ?? 0;
         break;
+      case 'showEquityAccounts':
+        settings.showEquityAccounts = value === true;
+        break;
       case 'currencySymbol':
       case 'assetAccountsPrefix':
       case 'expenseAccountsPrefix':
       case 'incomeAccountsPrefix':
       case 'liabilityAccountsPrefix':
+      case 'equityAccountsPrefix':
       case 'holidayCountry':
         settings[key] = text;
         break;
