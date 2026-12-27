@@ -16,7 +16,6 @@ import {
   nextEmptyField,
   normalizeAmountInput,
   otherDirection,
-  outgoingFirst,
   prefixSuggestions,
   resolveAccount,
   signedAmount,
@@ -39,16 +38,6 @@ describe('directions', () => {
     expect(directionOf(5)).toBe('in');
     expect(signedAmount('out', 5)).toBe(-5);
     expect(signedAmount('in', 5)).toBe(5);
-  });
-
-  test('outgoingFirst() keeps the file order within each direction', () => {
-    const lines: { dir: Direction; n: number }[] = [
-      { dir: 'in', n: 1 },
-      { dir: 'out', n: 2 },
-      { dir: 'in', n: 3 },
-      { dir: 'out', n: 4 },
-    ];
-    expect(outgoingFirst(lines).map((l) => l.n)).toEqual([2, 4, 1, 3]);
   });
 });
 

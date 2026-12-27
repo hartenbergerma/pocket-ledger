@@ -123,6 +123,8 @@ export interface Expenseline {
   amount?: number;
   comment?: string;
   currency?: string;
+  /** The amount is left empty in the file; `amount` is derived from the others. */
+  derived?: true;
   reconcile: '' | '*' | '!';
 }
 
@@ -132,6 +134,8 @@ export interface EnhancedExpenseLine {
   comment?: string;
   currency?: string;
   dealiasedAccount: string;
+  /** The amount is left empty in the file; `amount` is derived from the others. */
+  derived?: true;
   reconcile: '' | '*' | '!';
 }
 
@@ -324,6 +328,7 @@ export const parse = (
               currency: line.currency,
               reconcile: line.reconcile,
               amount: line.amount || 0, // safe due to fillMissingAmount
+              derived: line.derived,
             };
           },
         );
@@ -692,6 +697,7 @@ export const fillMissingAmount = (
   if (currency) {
     missingLine.currency = currency;
   }
+  missingLine.derived = true;
   missingLine.amount = roundCents(
     -1 *
       lines.reduce((prev, line, i): number => {

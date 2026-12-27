@@ -23,7 +23,6 @@ import {
   nextEmptyField,
   normalizeAmountInput,
   otherDirection,
-  outgoingFirst,
   prefixSuggestions,
   resolveAccount,
   signedAmount,
@@ -96,9 +95,10 @@ import React from 'react';
  *
  * A line is outgoing (money leaves its account) or incoming (money arrives
  * in it); its icon says which and switches it. Amounts have no sign, and the
- * one amount left empty balances the others. The form shows outgoing lines
- * first; switching a line does not move it. The file keeps incoming lines
- * first and outgoing lines last, as before.
+ * one amount left empty balances the others. A new form starts with an
+ * outgoing line; switching a line does not move it. The file keeps what was
+ * entered: the lines in the form's order, and an amount left empty stays empty,
+ * also when the transaction is edited again.
  *
  * Initial balances (the first transaction of an empty ledger, and any
  * transaction with one equity account) use the same form with a few parts
@@ -495,7 +495,12 @@ export const EditTransaction: React.FC<{
       id: i,
       dir: directionOf(line.amount),
       account: line.account,
-      amount: Math.abs(line.amount).toFixed(2),
+      // An amount the file leaves out stays empty, so that it follows the
+      // others. Initial balances need the amount of every account.
+      amount:
+        line.derived && !initialBalances
+          ? ''
+          : Math.abs(line.amount).toFixed(2),
       comment: line.comment || '',
       reconcile: line.reconcile,
       currency: line.currency,
@@ -509,7 +514,7 @@ export const EditTransaction: React.FC<{
       : [emptyLine(0, 'out'), emptyLine(1, 'in')]
     : initialBalances
       ? equityFirst(fileLines, isEquityLine)
-      : outgoingFirst(fileLines);
+      : fileLines;
 
   // How account names are checked and read (see accountNameError).
   const nameContext: AccountNameContext = {
@@ -816,8 +821,8 @@ export const EditTransaction: React.FC<{
 
   /**
    * autofillAccounts fills the lines from the most recent transaction with
-   * the same payee: its accounts, outgoing or incoming as they were, without
-   * amounts. Only for new transactions, and only as long as the user has not
+   * the same payee: its accounts in their order, outgoing or incoming as they
+   * were, without amounts. Only for new transactions, and only as long as the user has not
    * changed the lines themselves. With no match, lines that came from an
    * earlier autofill are cleared again.
    */
@@ -844,12 +849,10 @@ export const EditTransaction: React.FC<{
       }
       return;
     }
-    const lines = outgoingFirst(
-      postings.map((p, i): Line => ({
-        ...emptyLine(i, directionOf(p.amount)),
-        account: p.account,
-      })),
-    );
+    const lines = postings.map((p, i): Line => ({
+      ...emptyLine(i, directionOf(p.amount)),
+      account: p.account,
+    }));
     // Always keep at least two lines.
     formik.setFieldValue(
       'lines',
@@ -991,7 +994,14 @@ export const EditTransaction: React.FC<{
           return errors;
         }}
         onSubmit={async (submitted) => {
-          const { amounts, kind } = analyse(submitted);
+          const { balance, amounts, kind } = analyse(submitted);
+          // The line whose amount was left empty, if any. For initial balances
+          // it is the equity line, which cannot be typed.
+          const derivedIndex = initialBalances
+            ? 0
+            : balance.state === 'balanced'
+              ? balance.fill?.index
+              : undefined;
           // Work on a copy. New accounts get their prefix's capitals
           // (accountToSave).
           const values: Values = {
@@ -1003,24 +1013,17 @@ export const EditTransaction: React.FC<{
                 : accountToSave(l.account, nameContext),
             })),
           };
-          // Every line with its amount as written to the file, in the file's
-          // order: incoming lines first, outgoing lines last. The equity line
-          // of initial balances comes last, as before.
+          // Every line with its signed amount, in the form's order.
           const withAmounts = values.lines.map((line, i) => ({
             line,
             amount: amounts[i],
           }));
-          const ordered = initialBalances
-            ? [...withAmounts.slice(1), withAmounts[0]]
-            : [
-                ...withAmounts.filter((l) => l.amount >= 0),
-                ...withAmounts.filter((l) => l.amount < 0),
-              ];
-          const expenselines: EnhancedExpenseLine[] = ordered.map(
-            ({ line, amount }) => ({
+          const expenselines: EnhancedExpenseLine[] = withAmounts.map(
+            ({ line, amount }, i) => ({
               account: line.account,
               dealiasedAccount: line.account,
               amount,
+              derived: i === derivedIndex ? true : undefined,
               reconcile: line.reconcile,
               comment: line.comment.trim() || undefined,
               currency: line.currency,

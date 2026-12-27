@@ -378,14 +378,3 @@ export const nextEmptyField = (
     }) ?? null
   );
 };
-
-/**
- * outgoingFirst sorts the lines of a transaction as the form shows them:
- * outgoing lines first, then incoming ones, each in their file order.
- */
-export const outgoingFirst = <T extends { dir: Direction }>(
-  lines: T[],
-): T[] => [
-  ...lines.filter((l) => l.dir === 'out'),
-  ...lines.filter((l) => l.dir === 'in'),
-];

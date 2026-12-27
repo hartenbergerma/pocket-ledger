@@ -48,7 +48,8 @@ const summarize = (rt: RecurringTransaction): string =>
 
 /**
  * accountsFor returns the from/to account summary for a recurring transaction,
- * matching the convention used in the transaction list (last line is "from").
+ * matching the convention used in the transaction list (outgoing lines are
+ * "from").
  */
 const accountsFor = (
   rt: RecurringTransaction,

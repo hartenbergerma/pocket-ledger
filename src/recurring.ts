@@ -557,6 +557,7 @@ const fillMissingPostingAmount = (
   );
   const currency = accountLines.find((l) => l.currency)?.currency;
   missing[0].amount = roundCents(-sum);
+  missing[0].derived = true;
   if (currency && !missing[0].currency) {
     missing[0].currency = currency;
   }
@@ -587,6 +588,7 @@ const parsePostings = (
       account: line.account,
       dealiasedAccount: dealiasAccount(line.account, aliases),
       amount: line.amount || 0,
+      derived: line.derived,
       currency: line.currency,
       comment: line.comment,
       reconcile: line.reconcile,

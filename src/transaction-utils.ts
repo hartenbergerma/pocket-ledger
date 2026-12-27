@@ -21,17 +21,17 @@ export const emptyTransaction: EnhancedTransaction = {
 
 /**
  * formatExpenseLines converts the expense (posting) lines of a transaction into
- * their string representation. The final line with an account is written
- * without an amount so that Ledger infers it, matching how the lines are
- * parsed. Comment-only lines are preserved. This is shared by both regular
- * transactions and recurring transaction definitions.
+ * their string representation, in the order given. The line whose amount was
+ * left empty (`derived`) is written without one, so that Ledger derives it;
+ * every other amount is written out. Comment-only lines are preserved. This is
+ * shared by both regular transactions and recurring transaction definitions.
  */
 export const formatExpenseLines = (
   lines: (EnhancedExpenseLine | Commentline)[],
   currencySymbol: string,
 ): string =>
   lines
-    .map((line, i) => {
+    .map((line) => {
       if (!('account' in line)) {
         return `    ; ${line.comment}`;
       }
@@ -39,11 +39,11 @@ export const formatExpenseLines = (
       const currency = line.currency ? line.currency : currencySymbol;
       const symb = line.reconcile ? line.reconcile : ' ';
       const comment = line.comment ? `    ; ${line.comment}` : '';
-      return i !== lines.length - 1
-        ? `  ${symb} ${line.account}    ${currency}${line.amount.toFixed(
+      return line.derived
+        ? `  ${symb} ${line.account}${comment}`
+        : `  ${symb} ${line.account}    ${currency}${line.amount.toFixed(
             2,
-          )}${comment}`
-        : `  ${symb} ${line.account}${comment}`;
+          )}${comment}`;
     })
     .join('\n');
 

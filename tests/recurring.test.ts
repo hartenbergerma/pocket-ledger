@@ -21,6 +21,7 @@ import {
   schedulePatternChanged,
 } from '../src/recurring';
 import { settingsWithDefaults } from '../src/settings';
+import { formatTransaction } from '../src/transaction-utils';
 import * as moment from 'moment';
 
 window.moment = moment;
@@ -537,6 +538,20 @@ describe('parsing recurring transactions from a file', () => {
       .filter((l): l is EnhancedExpenseLine => 'account' in l)
       .map((l) => l.amount);
     expect(amounts).toEqual([1500, -1500]);
+  });
+
+  test.each([
+    ['the first', '    Assets:Checking\n    Expenses:Rent    $1500.00'],
+    ['the last', '    Assets:Checking    $-1500.00\n    Expenses:Rent'],
+    ['no', '    Assets:Checking    $-1500.00\n    Expenses:Rent    $1500.00'],
+  ])('keeps the order of the lines and %s amount empty', (_name, postings) => {
+    const header = formatRecurringTransaction(monthlyRent, '$').split('\n')[0];
+    const file = `${header}\n${postings}`;
+    const rt = parse(file, settings).recurringTransactions[0];
+    expect(formatRecurringTransaction(rt, '$')).toBe(file);
+    // A transaction made from the schedule is written the same way.
+    const tx = formatTransaction(materializeTransaction(rt, '2026-07-15'), '$');
+    expect(tx.split('\n').slice(2).join('\n')).toBe(postings);
   });
 
   test('parses recurring transactions placed anywhere in the file', () => {

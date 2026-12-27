@@ -124,13 +124,13 @@ account Expenses     ; type: X
 
 ; A recurring transaction (Ledger's periodic transaction syntax)
 ~ every 1st day of month    Maple Court Apartments    ; recur:k7m2p9qa next:2027-01-01 int:1 unit:month dom:1 workday:no
-    Expenses:Housing:Rent    $1650.00
-    Assets:Checking
+    Assets:Checking    $-1650.00
+    Expenses:Housing:Rent
 
 ; A tag and an attachment live in the transaction's comment
 2026-04-11 Hardware Hub    ; cordless drill #home [[Attachments/ledger/receipt.png]]
-    Expenses:Home:Tools    $149.00
-    Liabilities:Credit Card
+    Liabilities:Credit Card    $-149.00
+    Expenses:Home:Tools
 ```
 
 You can keep editing the file by hand or with other tools; the dashboard

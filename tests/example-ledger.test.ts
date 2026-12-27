@@ -34,6 +34,12 @@ describe('exampleLedger()', () => {
     expect(
       first && isInitialBalancesTransaction(first, txCache.accountType),
     ).toBe(true);
+    // As the form writes them: the equity line on top, its amount derived.
+    expect(first?.value.expenselines[0]).toMatchObject({
+      account: 'Equity:Opening Balances',
+      amount: -10830,
+      derived: true,
+    });
   });
 
   test('dates everything within the month before today', () => {
