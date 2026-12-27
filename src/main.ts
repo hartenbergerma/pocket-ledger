@@ -1,12 +1,21 @@
 import {
+  PREFIX_SETTING,
+  PrefixType,
+  renameAccountPrefix,
+  renameIsSafe,
+  renamePreview,
+} from './account-prefix';
+import {
   renamedPath,
   renameLinks,
   resolveAttachmentFolder,
 } from './attachment-utils';
 import { exampleLedger } from './example-ledger';
 import { getTransactionCache, LedgerModifier } from './file-interface';
+import { tidyPrefix } from './form-utils';
 import { billIcon } from './graphics';
 import { LedgerView, LedgerViewType } from './ledgerview';
+import { RenamePrefixChoice, RenamePrefixModal } from './modals';
 import type { TransactionCache } from './parser';
 import { ISettings, settingsWithDefaults } from './settings';
 import { SettingsTab } from './settings-tab';
@@ -328,6 +337,47 @@ export default class LedgerPlugin extends Plugin {
   };
 
   /**
+   * changeAccountPrefix saves a new account prefix. If the ledger file has
+   * accounts with the old one, it first asks whether to rename them; cancelling
+   * keeps the old prefix.
+   */
+  public readonly changeAccountPrefix = async (
+    type: PrefixType,
+    newPrefix: string,
+  ): Promise<void> => {
+    const key = PREFIX_SETTING[type];
+    const oldPrefix = tidyPrefix(this.settings[key]);
+    const file = this.app.vault.getAbstractFileByPath(this.settings.ledgerFile);
+    if (file instanceof TFile) {
+      const preview = renamePreview(
+        await this.app.vault.read(file),
+        oldPrefix,
+        newPrefix,
+      );
+      if (preview.count > 0) {
+        const choice = await new Promise<RenamePrefixChoice>((resolve) =>
+          new RenamePrefixModal(
+            this.app,
+            oldPrefix,
+            newPrefix,
+            preview,
+            resolve,
+          ).open(),
+        );
+        if (choice === 'cancel') {
+          return;
+        }
+        if (choice === 'rename') {
+          await this.renameAccounts(file, type, newPrefix);
+          return;
+        }
+      }
+    }
+    this.settings[key] = newPrefix;
+    await this.saveSettings();
+  };
+
+  /**
    * registerTxCacheSubscriptions takes a function which will be called any time
    * the transaction cache is updated. The cache will automatically be updated
    * whenever the ledger file is modified.
@@ -415,6 +465,54 @@ export default class LedgerPlugin extends Plugin {
     await this.app.vault.modify(ledger, contents);
     new Notice(
       `Updated ${count} attachment link${count === 1 ? '' : 's'} in the ledger`,
+    );
+  };
+
+  /**
+   * renameAccounts changes an account prefix in the settings and in the ledger
+   * file. Unless both can be changed, both stay as they are.
+   */
+  private readonly renameAccounts = async (
+    file: TFile,
+    type: PrefixType,
+    newPrefix: string,
+  ): Promise<void> => {
+    const key = PREFIX_SETTING[type];
+    const before = this.settings[key];
+    const oldPrefix = tidyPrefix(before);
+    let count = 0;
+    // The setting changes first: the dashboard reads the file again as soon as
+    // it is written.
+    this.settings[key] = newPrefix;
+    try {
+      await this.app.vault.process(file, (data) => {
+        const renamed = renameAccountPrefix(data, oldPrefix, newPrefix);
+        if (
+          !renameIsSafe(
+            data,
+            renamed.contents,
+            oldPrefix,
+            newPrefix,
+            this.settings,
+          )
+        ) {
+          throw new Error('the renamed ledger file would read differently');
+        }
+        count = renamed.count;
+        return renamed.contents;
+      });
+    } catch (e) {
+      this.settings[key] = before;
+      this.refreshLedgerFile();
+      console.error('ledger: renaming accounts failed', e);
+      new Notice(
+        'The accounts could not be renamed. The ledger file and the account prefix were not changed.',
+      );
+      return;
+    }
+    await this.saveSettings();
+    new Notice(
+      `Renamed ${oldPrefix} to ${newPrefix} in ${count} line${count === 1 ? '' : 's'}`,
     );
   };
 

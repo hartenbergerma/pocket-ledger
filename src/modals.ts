@@ -119,6 +119,84 @@ export class StartOwnLedgerModal extends Modal {
   };
 }
 
+/** What to do about the accounts that have the old account prefix. */
+export type RenamePrefixChoice = 'rename' | 'setting' | 'cancel';
+
+/**
+ * RenamePrefixModal asks, after an account prefix was changed in the settings,
+ * whether to rename the accounts in the ledger file. onChoose is called once
+ * the dialog has closed; closing it without a choice cancels the change.
+ */
+export class RenamePrefixModal extends Modal {
+  private readonly oldPrefix: string;
+  private readonly newPrefix: string;
+  private readonly preview: { count: number; merges: boolean };
+  private readonly onChoose: (choice: RenamePrefixChoice) => void;
+  private choice: RenamePrefixChoice = 'cancel';
+
+  constructor(
+    app: App,
+    oldPrefix: string,
+    newPrefix: string,
+    preview: { count: number; merges: boolean },
+    onChoose: (choice: RenamePrefixChoice) => void,
+  ) {
+    super(app);
+    this.oldPrefix = oldPrefix;
+    this.newPrefix = newPrefix;
+    this.preview = preview;
+    this.onChoose = onChoose;
+  }
+
+  public onOpen = (): void => {
+    const { count, merges } = this.preview;
+    this.titleEl.setText('Rename accounts');
+    const question = this.contentEl.createEl('p');
+    question.appendText('The ledger file contains accounts that start with ');
+    question.createEl('b', { text: this.oldPrefix });
+    question.appendText('. Rename them to start with ');
+    question.createEl('b', { text: this.newPrefix });
+    question.appendText(
+      `? This changes ${count} line${count === 1 ? '' : 's'}.`,
+    );
+    if (merges) {
+      const note = this.contentEl.createEl('p');
+      note.appendText('Accounts that start with ');
+      note.createEl('b', { text: this.newPrefix });
+      note.appendText(
+        ' already exist. Renaming cannot be undone by changing the prefix back.',
+      );
+    }
+    this.contentEl.createEl('p', {
+      text: 'It is recommended to back up the ledger file before renaming.',
+    });
+
+    const buttonContainer = this.contentEl.createDiv({
+      cls: 'modal-button-container',
+    });
+    const button = (
+      text: string,
+      choice: RenamePrefixChoice,
+      cls?: string,
+    ): void => {
+      buttonContainer
+        .createEl('button', { text, cls })
+        .addEventListener('click', () => {
+          this.choice = choice;
+          this.close();
+        });
+    };
+    button('Cancel', 'cancel');
+    button('Change setting only', 'setting');
+    button('Rename', 'rename', 'mod-cta');
+  };
+
+  public onClose = (): void => {
+    this.contentEl.empty();
+    this.onChoose(this.choice);
+  };
+}
+
 /**
  * RecurringAcceptModal lets the user add an occurrence of a recurring
  * transaction (adjusting its date) or skip the occurrence. In both cases the

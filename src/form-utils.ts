@@ -133,16 +133,17 @@ export interface AccountPrefixes {
   equity: string;
 }
 
-export const accountPrefixes = (settings: ISettings): AccountPrefixes => {
-  const tidy = (prefix: string): string => prefix.trim().replace(/:+$/, '');
-  return {
-    asset: tidy(settings.assetAccountsPrefix),
-    liability: tidy(settings.liabilityAccountsPrefix),
-    income: tidy(settings.incomeAccountsPrefix),
-    expense: tidy(settings.expenseAccountsPrefix),
-    equity: tidy(settings.equityAccountsPrefix),
-  };
-};
+/** tidyPrefix trims an account prefix and drops a trailing colon. */
+export const tidyPrefix = (prefix: string): string =>
+  prefix.trim().replace(/[:\s]+$/, '');
+
+export const accountPrefixes = (settings: ISettings): AccountPrefixes => ({
+  asset: tidyPrefix(settings.assetAccountsPrefix),
+  liability: tidyPrefix(settings.liabilityAccountsPrefix),
+  income: tidyPrefix(settings.incomeAccountsPrefix),
+  expense: tidyPrefix(settings.expenseAccountsPrefix),
+  equity: tidyPrefix(settings.equityAccountsPrefix),
+});
 
 /**
  * What the form knows when it checks an account name: the accounts already in

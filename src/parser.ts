@@ -505,7 +505,7 @@ export const parseAccountTypeTag = (
  * "Expenses". A trailing colon in the prefix is ignored, and an empty prefix
  * matches nothing.
  */
-const isUnderPrefix = (account: string, prefix: string): boolean => {
+export const isUnderPrefix = (account: string, prefix: string): boolean => {
   const name = prefix.replace(/:+$/, '');
   return name !== '' && (account === name || account.startsWith(`${name}:`));
 };

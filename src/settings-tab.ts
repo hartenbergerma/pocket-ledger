@@ -1,3 +1,5 @@
+import { PREFIX_SETTING, prefixError, PrefixType } from './account-prefix';
+import { accountPrefixes, tidyPrefix } from './form-utils';
 import { supportedCountries } from './holidays';
 import LedgerPlugin from './main';
 import { ISettings } from './settings';
@@ -5,6 +7,7 @@ import {
   debounce,
   normalizePath,
   PluginSettingTab,
+  SettingDefinition,
   SettingDefinitionItem,
 } from 'obsidian';
 
@@ -91,43 +94,15 @@ export class SettingsTab extends PluginSettingTab {
               'Accounts are grouped into a hierarchy by separating the parts ' +
               'with a colon, e.g. "Expenses:Food:Groceries". The prefixes ' +
               'below tell which accounts are assets, expenses, income, ' +
-              'liabilities and equity. Accounts declared in the ledger file with an ' +
-              'account directive and a "type:" tag (e.g. "account Cash  ; ' +
-              'type: A") use their declared type instead.',
+              'liabilities and equity. Accounts declared in the ledger file ' +
+              'with an account directive and a "type:" tag (e.g. "account ' +
+              'Cash  ; type: A") use their declared type instead.',
           },
-          {
-            name: 'Asset account prefix',
-            desc: prefixDesc('Assets', 'a'),
-            control: { type: 'text', key: 'assetAccountsPrefix' },
-          },
-          {
-            name: 'Expense account prefix',
-            desc: prefixDesc('Expenses', 'e'),
-            control: { type: 'text', key: 'expenseAccountsPrefix' },
-          },
-          {
-            name: 'Income account prefix',
-            desc: prefixDesc('Income', 'i'),
-            control: { type: 'text', key: 'incomeAccountsPrefix' },
-          },
-          {
-            name: 'Liability account prefix',
-            desc: prefixDesc('Liabilities', 'l'),
-            control: { type: 'text', key: 'liabilityAccountsPrefix' },
-          },
-          {
-            name: 'Equity account prefix',
-            desc: prefixDesc('Equity', 'q'),
-            control: {
-              type: 'text',
-              key: 'equityAccountsPrefix',
-              // The initial balances are booked against an equity account.
-              validate: (value) =>
-                value.replace(/:+$/, '').trim() === ''
-                  ? 'Enter the equity account prefix.'
-                  : '',
-            },
-          },
+          this.prefixSetting('asset', 'Assets', 'a'),
+          this.prefixSetting('expense', 'Expenses', 'e'),
+          this.prefixSetting('income', 'Income', 'i'),
+          this.prefixSetting('liability', 'Liabilities', 'l'),
+          this.prefixSetting('equity', 'Equity', 'q'),
           {
             name: 'Show equity accounts',
             desc:
@@ -211,11 +186,6 @@ export class SettingsTab extends PluginSettingTab {
         settings.showEquityAccounts = value === true;
         break;
       case 'currencySymbol':
-      case 'assetAccountsPrefix':
-      case 'expenseAccountsPrefix':
-      case 'incomeAccountsPrefix':
-      case 'liabilityAccountsPrefix':
-      case 'equityAccountsPrefix':
       case 'holidayCountry':
         settings[key] = text;
         break;
@@ -224,5 +194,71 @@ export class SettingsTab extends PluginSettingTab {
     }
     await this.plugin.saveData(settings);
     this.refreshLedgerSoon();
+  }
+
+  /**
+   * prefixSetting is the row of an account prefix. Unlike the other text
+   * settings, a prefix is not saved on every keystroke but when the field is
+   * left (or the settings are closed), as the accounts in the ledger file may
+   * then be renamed to it (see changeAccountPrefix).
+   */
+  private prefixSetting(
+    type: PrefixType,
+    example: string,
+    alias: string,
+  ): SettingDefinition<SettingKey> {
+    const { plugin } = this;
+    const key = PREFIX_SETTING[type];
+    return {
+      name: `${type[0].toUpperCase()}${type.slice(1)} account prefix`,
+      desc: prefixDesc(example, alias),
+      render: (setting) => {
+        let input: HTMLInputElement | undefined;
+        // Set while the dialog about renaming is open.
+        let changing = false;
+        const commit = async (): Promise<void> => {
+          if (!input || changing) {
+            return;
+          }
+          const prefix = tidyPrefix(input.value);
+          const prefixes = accountPrefixes(plugin.settings);
+          if (prefix === prefixes[type]) {
+            setting.setErrorMessage(null);
+            input.value = plugin.settings[key];
+            return;
+          }
+          const error = prefixError(
+            type,
+            prefix,
+            prefixes,
+            plugin.txCache?.aliases ?? new Map<string, string>(),
+          );
+          setting.setErrorMessage(error ?? null);
+          if (error) {
+            return;
+          }
+          changing = true;
+          try {
+            await plugin.changeAccountPrefix(type, prefix);
+          } finally {
+            changing = false;
+            input.value = plugin.settings[key];
+          }
+        };
+        const onLeave = (): void => {
+          commit().catch((e) =>
+            console.error('ledger: changing an account prefix failed', e),
+          );
+        };
+        setting.addText((text) => {
+          input = text.inputEl;
+          text.setValue(plugin.settings[key]);
+          // Fires when the field is left, or on Enter, after an edit.
+          input.addEventListener('change', onLeave);
+        });
+        // Closing the settings removes the field without a change event.
+        return onLeave;
+      },
+    };
   }
 }

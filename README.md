@@ -80,7 +80,7 @@ account types, with these account prefixes by default:
 | `Liabilities`  | Debts owed by you or to you, such as credit cards and loans | `Liabilities:Credit Card` |
 | `Income`       | Sources of income, such as salary                           | `Income:Salary`           |
 | `Expenses`     | Spending categories                                         | `Expenses:Food:Groceries` |
-| `Equity`       | The counterpart of the initial balances                     | `Equity:Opening Balances` |
+| `Equity`       | Initial balances, adjustments, contributions, withdrawals   | `Equity:Opening Balances` |
 
 To add an account simply use it in a transaction and make sure that it starts with one of the configured account prefixes. Want to use other names? Set the **account prefixes** in the settings.
 
@@ -106,7 +106,8 @@ Switching back to reading view returns to the dashboard.
 - **Attachment folder**: where attached files are saved. If left empty this defaults to a `/ledger` folder in Obsidian's configured attachment folder.
 - **Account prefixes**: the first part of the account names of each account
   type (default `Assets`, `Expenses`, `Income`, `Liabilities`, `Equity`); see
-  [Setting up your accounts](#setting-up-your-accounts).
+  [Setting up your accounts](#setting-up-your-accounts). When a prefix is changed,
+  Pocket Ledger offers to rename the accounts in the ledger file. It is recommended to back up the file before renaming.
 - **Show equity accounts**: list equity accounts in the account list of the
   dashboard. Off by default, as most ledgers only use one for the initial balances.
 - **Account name segments**: show account names in full in the dashboard, or only their last
