@@ -27,6 +27,10 @@ const INLINE = { 'monkey-around': ISC('PJ Eby') };
 const HEADER = `Pocket Ledger
 Copyright (C) Tony Grosinger, Martin Hartenberger and contributors
 
+This is a modified version of Ledger for Obsidian by Tony Grosinger
+(https://github.com/tgrosinger/ledger-obsidian), changed by Martin Hartenberger
+since June 13, 2026.
+
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License, version 3, as published by the
 Free Software Foundation. It is distributed WITHOUT ANY WARRANTY; without even

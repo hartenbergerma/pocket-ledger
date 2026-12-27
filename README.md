@@ -50,8 +50,8 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 
 ### Plain text accounting
 
-- Everything lives in one text file in your vault, compatible with Ledger and
-  hledger (see [How your data is stored](#how-your-data-is-stored))
+- Everything lives in one text file in your vault, compatible with [Ledger](https://ledger-cli.org) and
+  [hledger](https://hledger.org) (see [How your data is stored](#how-your-data-is-stored))
 - Already keep a Ledger file? Point Pocket Ledger at it and start with your
   whole history. Pocket Ledger follows the
   [Ledger journal format](https://ledger-cli.org/doc/ledger3.html#Journal-Format), but not all syntax is currently supported (Lines that can’t be read will be listed on the dashboard).
@@ -153,8 +153,14 @@ Turn it on on every device, or give your ledger file a `.md` extension.
 ## Credits
 
 Pocket Ledger is a fork of [Ledger for Obsidian](https://github.com/tgrosinger/ledger-obsidian)
-by Tony Grosinger.
+by Tony Grosinger. It has been modified by Martin Hartenberger
+since June 13, 2026; the [commit history](https://github.com/hartenbergerma/pocket-ledger/commits/main)
+lists all changes.
 
-## License
+## License and disclaimer
 
-[GPL-3.0](LICENSE)
+Pocket Ledger is licensed under [GPL-3.0](LICENSE).
+
+Pocket Ledger is an independent open-source project. It is not affiliated with,
+endorsed by or sponsored by Obsidian, the Ledger CLI and hledger projects, or any
+other company or product with a similar name.
