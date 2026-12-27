@@ -41,3 +41,14 @@ export const Button: React.FC<{
     </button>
   );
 };
+
+/**
+ * HeadingWithNote places a heading and its note, in regular text size and
+ * italics, on the same line, e.g. "Net Worth" and "Assets minus liabilities".
+ */
+export const HeadingWithNote = styled.div`
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+`;

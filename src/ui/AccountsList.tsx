@@ -184,8 +184,15 @@ const AccountName = styled.span`
     );
   }
 
+  /* The badge sits in the middle of the row, not on the line of the text. */
+  .ledger-account-label {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
   .ledger-account-badge {
-    display: inline-block;
+    flex-shrink: 0;
     box-sizing: border-box;
     min-width: 17px;
     margin-left: 8px;
@@ -347,7 +354,7 @@ const Tree: React.FC<{
           // different categories.
           onClick={() => props.setSelection((s) => toggleAccount(s, id))}
         >
-          <span>
+          <span className="ledger-account-label">
             {props.data.account}
             {selectedInside > 0 ? (
               <span

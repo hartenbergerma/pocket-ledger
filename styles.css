@@ -1289,6 +1289,14 @@ These colors must be matched with the series-a, series-b, etc. from below.
 .ct-series-14:before {
   background-color: #a748ca;
 }
+/* The net worth has the color of its icon in the accounts list. */
+.ct-series-net-worth:before {
+  background-color: var(--text-accent);
+}
+.ct-series-net-worth .ct-line,
+.ct-series-net-worth .ct-point {
+  stroke: var(--text-accent);
+}
 
 /*
 Chartist Stylesheet

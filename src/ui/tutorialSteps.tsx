@@ -463,7 +463,12 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       title: 'Chart',
       applies: env.isDashboard,
       targets: () => inView('.ct-chart'),
-      body: <p>{click} a point or a bar to list the transactions behind it.</p>,
+      body: (
+        <p>
+          {click} a point or a bar to list the transactions behind it. {click}{' '}
+          anywhere on the chart again to clear the selection.
+        </p>
+      ),
     },
     {
       id: 'add',

@@ -29,7 +29,8 @@ const ToolbarStyle = styled.div`
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 4px 0 12px;
+  /* No space below: it belongs to the heading there. */
+  margin: 4px 0 0;
 
   /* Round icon buttons, shared by the search and add controls. */
   .ledger-icon-button {
@@ -69,14 +70,20 @@ const ToolbarStyle = styled.div`
   }
 
   .ledger-search {
+    display: flex;
     flex: 0 0 auto;
   }
 
+  /* As high as the round buttons, so that it is level with the add button. */
   .ledger-search-bar {
-    display: inline-flex;
+    display: flex;
+    flex: 1 1 auto;
+    box-sizing: border-box;
+    min-width: 0;
+    height: 32px;
     align-items: center;
     gap: 6px;
-    padding: 2px 8px;
+    padding: 0 8px;
     background: var(--background-modifier-form-field);
     border: 1px solid var(--background-modifier-border);
     border-radius: 6px;
@@ -92,8 +99,9 @@ const ToolbarStyle = styled.div`
     background: transparent;
     width: 100%;
     min-width: 0;
+    height: 100%;
     margin: 0;
-    padding: 4px 0;
+    padding: 0;
   }
 
   .ledger-search-input:focus {
@@ -131,10 +139,6 @@ const ToolbarStyle = styled.div`
     max-width: 320px;
   }
 
-  &.ledger-toolbar-search-open .ledger-search-bar {
-    display: flex;
-  }
-
   /* The tag filter sits next to the search bar only if all of its pills fit
      there on one line: its flex basis is its unwrapped (one-line) width, so
      otherwise the whole filter moves to the line below, where it may shrink
@@ -158,6 +162,10 @@ const ToolbarStyle = styled.div`
   /* Larger, easier touch targets for the round buttons on mobile. */
   &.ledger-toolbar-mobile .ledger-icon-button {
     width: 40px;
+    height: 40px;
+  }
+
+  &.ledger-toolbar-mobile .ledger-search-bar {
     height: 40px;
   }
 `;

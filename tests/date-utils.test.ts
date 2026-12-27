@@ -1,6 +1,8 @@
 import {
   bucketTransactions,
   chooseInterval,
+  formatDateRangeLabel,
+  formatDayRange,
   makeAxisTicks,
   makeBucketNames,
   makeChartLabelFormatter,
@@ -69,6 +71,55 @@ describe('resolveDateRange()', () => {
       expect(result.endDate.format('HH:mm:ss.SSS')).toEqual('00:00:00.000');
     },
   );
+});
+
+describe('formatDayRange()', () => {
+  test('names a shared year once', () => {
+    expect(formatDayRange(moment('2026-03-01'), moment('2026-05-15'))).toEqual(
+      '01.03.-15.05.26',
+    );
+  });
+
+  test('names both years where they differ', () => {
+    expect(formatDayRange(moment('2025-12-27'), moment('2026-12-27'))).toEqual(
+      '27.12.25-27.12.26',
+    );
+  });
+
+  test('names a single day once', () => {
+    expect(formatDayRange(moment('2026-05-15'), moment('2026-05-15'))).toEqual(
+      '15.05.26',
+    );
+  });
+});
+
+describe('formatDateRangeLabel()', () => {
+  const end = moment('2026-12-27');
+
+  test('adds the dates to the ranges that count back from today', () => {
+    expect(formatDateRangeLabel('month', moment('2026-11-27'), end)).toEqual(
+      'Last Month (27.11.-27.12.26)',
+    );
+    expect(formatDateRangeLabel('year', moment('2025-12-27'), end)).toEqual(
+      'Last Year (27.12.25-27.12.26)',
+    );
+  });
+
+  test('leaves out the dates of all time', () => {
+    expect(formatDateRangeLabel('all', moment('2020-01-01'), end)).toEqual(
+      'All Time',
+    );
+  });
+
+  test('names a custom range by its dates alone', () => {
+    expect(
+      formatDateRangeLabel(
+        'custom',
+        moment('2026-03-01'),
+        moment('2026-05-15'),
+      ),
+    ).toEqual('01.03.-15.05.26');
+  });
 });
 
 describe('makeChartLabelFormatter()', () => {

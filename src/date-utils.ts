@@ -64,6 +64,40 @@ export const resolveDateRange = (
 };
 
 /**
+ * formatDayRange writes a range of days in its short form, naming the year only
+ * once where both days share it: "01.03.-15.05.26", "27.12.25-27.12.26", or
+ * "15.05.26" for a single day.
+ */
+export const formatDayRange = (start: Moment, end: Moment): string => {
+  const last = end.format('DD.MM.YY');
+  if (start.isSame(end, 'day')) {
+    return last;
+  }
+  const first = start.format(
+    start.year() === end.year() ? 'DD.MM.' : 'DD.MM.YY',
+  );
+  return `${first}-${last}`;
+};
+
+/**
+ * formatDateRangeLabel names the time frame chosen above the chart, with its
+ * dates where the name does not say them: "Last Month (27.11.-27.12.26)",
+ * "All Time", or just the dates of a custom range.
+ */
+export const formatDateRangeLabel = (
+  range: DateRange,
+  start: Moment,
+  end: Moment,
+): string => {
+  const dates = formatDayRange(start, end);
+  if (range === 'custom') {
+    return dates;
+  }
+  const name = dateRangeOptions.find(({ id }) => id === range)?.label ?? '';
+  return range === 'all' ? name : `${name} (${dates})`;
+};
+
+/**
  * makeChartLabelFormatter creates a chartist label interpolation function
  * which formats bucket names (or axis tick timestamps) for the provided
  * interval and skips labels when there are too many to remain readable.

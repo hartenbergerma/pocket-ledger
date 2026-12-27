@@ -49,35 +49,6 @@ import type { Moment } from 'moment';
 import React from 'react';
 import styled from 'styled-components';
 
-/**
- * SegmentBanner shows which chart segment the transaction list is currently
- * filtered to, along with a button to clear the selection and return to the
- * full date range.
- */
-const SegmentBannerStyle = styled.div`
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-
-  button {
-    flex-shrink: 0;
-  }
-`;
-
-const SegmentBanner: React.FC<{
-  segment: ChartSegment;
-  onClear: () => void;
-}> = ({ segment, onClear }): JSX.Element => (
-  <SegmentBannerStyle>
-    <span>
-      Showing transactions for <strong>{segment.label}</strong>
-    </span>
-    <button onClick={onClear}>Clear selection</button>
-  </SegmentBannerStyle>
-);
-
 const TxListStyle = styled.div`
   ${cardListStyles}
 
@@ -213,7 +184,6 @@ export const TransactionList: React.FC<{
   // How many transactions to show initially and per "Show more" press.
   pageSize?: number;
   segment?: ChartSegment | null;
-  onClearSegment?: () => void;
   // Adds a transaction: the empty ledger's "Add initial balances" button.
   onAdd?: () => void;
 }> = (props): JSX.Element => {
@@ -294,11 +264,6 @@ export const TransactionList: React.FC<{
       </div>
     ) : null;
 
-  const banner =
-    props.segment && props.onClearSegment ? (
-      <SegmentBanner segment={props.segment} onClear={props.onClearSegment} />
-    ) : null;
-
   if (empty) {
     return (
       <TxListStyle ref={rootRef}>
@@ -323,7 +288,6 @@ export const TransactionList: React.FC<{
   if (transactions.length === 0) {
     return (
       <TxListStyle ref={rootRef}>
-        {banner}
         {newCard}
         <p>
           {props.search.trim() !== ''
@@ -336,7 +300,6 @@ export const TransactionList: React.FC<{
 
   return (
     <TxListStyle ref={rootRef} {...cardListProps(choice)}>
-      {banner}
       {newCard}
       {visible.map((tx) => (
         <TransactionEntry

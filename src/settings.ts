@@ -40,8 +40,9 @@ export interface ISettings {
 
   /**
    * accountNameSegments is how many trailing segments of an account name
-   * (the parts between colons) the transaction and recurring lists show, e.g.
-   * 2 shows "Expenses:Housing:Rent" as "Housing:Rent". 0 shows the full name.
+   * (the parts between colons) the transaction and recurring lists and the
+   * chart legend show, e.g. 2 shows "Expenses:Housing:Rent" as
+   * "Housing:Rent". 0 shows the full name.
    */
   accountNameSegments: number;
 

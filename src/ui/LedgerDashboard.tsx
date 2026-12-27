@@ -11,6 +11,7 @@ import {
 import {
   chooseInterval,
   DateRange,
+  formatDateRangeLabel,
   Interval,
   resolveDateRange,
 } from '../date-utils';
@@ -32,7 +33,12 @@ import {
 import { NetWorthVisualization } from './NetWorthVisualization';
 import { ParseErrors } from './ParseErrors';
 import { RecurringList } from './RecurringList';
-import { FlexContainer, FlexMainContent, FlexShrink } from './SharedStyles';
+import {
+  FlexContainer,
+  FlexMainContent,
+  FlexShrink,
+  HeadingWithNote,
+} from './SharedStyles';
 import { TransactionList } from './TransactionList';
 import { TransactionToolbar } from './TransactionToolbar';
 import type { Moment } from 'moment';
@@ -141,6 +147,37 @@ const UntypedAccountsPanel: React.FC<{
 /** ChartPlaceholder stands in for the chart while the ledger is empty. */
 const ChartPlaceholder = (): JSX.Element => (
   <div className="ledger-chart-placeholder">Your chart appears here</div>
+);
+
+/** The heading right below the toolbar that belongs to the section. */
+const SectionHeading = styled(HeadingWithNote)`
+  h2 {
+    margin-top: 12px;
+  }
+`;
+
+/**
+ * TransactionsHeading names the days the transaction list covers: those of the
+ * point or bar selected in the chart, or else the chosen time frame.
+ */
+const TransactionsHeading: React.FC<{
+  // An empty ledger has no transactions whose days could be named.
+  empty: boolean;
+  segment: ChartSegment | null;
+  dateRange: DateRange;
+  startDate: Moment;
+  endDate: Moment;
+}> = ({ empty, segment, dateRange, startDate, endDate }): JSX.Element => (
+  <SectionHeading>
+    <h2>Transactions</h2>
+    {empty ? null : (
+      <i>
+        {segment
+          ? segment.label
+          : formatDateRangeLabel(dateRange, startDate, endDate)}
+      </i>
+    )}
+  </SectionHeading>
 );
 
 export const LedgerDashboard: React.FC<{
@@ -452,6 +489,7 @@ const MobileDashboard: React.FC<{
           endDate={endDate}
           interval={interval}
           currencySymbol={props.settings.currencySymbol}
+          accountNameSegments={props.settings.accountNameSegments}
           selectedSegment={selectedSegment}
           setSelectedSegment={setSelectedSegment}
         />
@@ -466,7 +504,13 @@ const MobileDashboard: React.FC<{
         onToggleToken={toggleToken}
         onAdd={add}
       />
-      <h2>Transactions</h2>
+      <TransactionsHeading
+        empty={ledgerIsEmpty(props.txCache)}
+        segment={selectedSegment}
+        dateRange={dateRange}
+        startDate={startDate}
+        endDate={endDate}
+      />
       <TransactionList
         currencySymbol={props.settings.currencySymbol}
         settings={props.settings}
@@ -480,7 +524,6 @@ const MobileDashboard: React.FC<{
         startDate={startDate}
         endDate={endDate}
         segment={selectedSegment}
-        onClearSegment={() => setSelectedSegment(null)}
       />
 
       <RecurringList
@@ -579,6 +622,7 @@ const DesktopDashboard: React.FC<{
               endDate={endDate}
               interval={interval}
               currencySymbol={props.settings.currencySymbol}
+              accountNameSegments={props.settings.accountNameSegments}
               selectedSegment={selectedSegment}
               setSelectedSegment={setSelectedSegment}
             />
@@ -592,7 +636,13 @@ const DesktopDashboard: React.FC<{
             onToggleToken={toggleToken}
             onAdd={add}
           />
-          <h2>Transactions</h2>
+          <TransactionsHeading
+            empty={ledgerIsEmpty(props.txCache)}
+            segment={selectedSegment}
+            dateRange={dateRange}
+            startDate={startDate}
+            endDate={endDate}
+          />
           <TransactionList
             currencySymbol={props.settings.currencySymbol}
             settings={props.settings}
@@ -607,7 +657,6 @@ const DesktopDashboard: React.FC<{
             startDate={startDate}
             endDate={endDate}
             segment={selectedSegment}
-            onClearSegment={() => setSelectedSegment(null)}
           />
           <RecurringList
             search={search}

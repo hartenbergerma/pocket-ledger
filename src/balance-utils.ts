@@ -231,22 +231,143 @@ export const makeNetWorthDeltaData = (
   });
 
 /**
+ * stackBars places the values of one period on top of each other: positive
+ * ones up from zero, negative ones down from it, so that no bar covers another.
+ */
+export const stackBars = (
+  values: (number | null)[],
+): { from: number; to: number }[] => {
+  let up = 0;
+  let down = 0;
+  return values.map((value) => {
+    const y = value ?? 0;
+    const from = y < 0 ? down : up;
+    const to = from + y;
+    if (y < 0) {
+      down = to;
+    } else {
+      up = to;
+    }
+    return { from, to };
+  });
+};
+
+/** The lowest and the highest of some values. */
+export interface ValueRange {
+  low: number;
+  high: number;
+}
+
+/**
+ * linesValueRange returns the lowest and highest value of several lines, either
+ * for all dates or for a single one, or null when there is no value.
+ */
+export const linesValueRange = (
+  lines: ChartData[],
+  index?: number,
+): ValueRange | null => {
+  const values = lines
+    .flatMap((points) => (index === undefined ? points : [points[index]]))
+    .map((point) => point?.y)
+    .filter((y): y is number => typeof y === 'number');
+  return values.length > 0
+    ? { low: Math.min(...values), high: Math.max(...values) }
+    : null;
+};
+
+/**
  * stackedValueRange returns the lowest and highest value a chart must show to
- * fit bars stacked on top of each other from zero, and a line drawn over them.
+ * fit stacked bars (see stackBars) and a line drawn over them, either for all
+ * periods or for a single one.
  */
 export const stackedValueRange = (
   bars: ChartData[],
-  line: ChartData,
-): { low: number; high: number } => {
-  const values = [0, ...line.map((point) => point.y ?? 0)];
-  line.forEach((_, i) => {
-    let top = 0;
-    bars.forEach((bar) => {
-      top += bar[i]?.y ?? 0;
-      values.push(top);
-    });
-  });
-  return { low: Math.min(...values), high: Math.max(...values) };
+  line: ChartData | null,
+  period?: number,
+): ValueRange => {
+  const count = Math.max(line?.length ?? 0, ...bars.map((bar) => bar.length));
+  const periods = period === undefined ? [...Array(count).keys()] : [period];
+  const values = periods.flatMap((i) => [
+    line?.[i]?.y ?? 0,
+    ...stackBars(bars.map((bar) => bar[i]?.y ?? 0)).map((bar) => bar.to),
+  ]);
+  return { low: Math.min(0, ...values), high: Math.max(0, ...values) };
+};
+
+/** The free space above and below the values, as a share of their range. */
+const VALUE_SPACE = 0.03;
+/** The smallest range to zoom to, as a share of the range of all values. */
+const ZOOM_MIN_RANGE = 0.1;
+/** The largest range worth zooming to, as a share of the range of all values. */
+const ZOOM_MAX_RANGE = 0.8;
+/** How many steps to try between the full range and the closest one. */
+const ZOOM_STEPS = 100;
+
+/**
+ * addValueSpace adds free space above and below a range of values, without
+ * crossing zero unless the values do.
+ */
+export const addValueSpace = ({ low, high }: ValueRange): ValueRange => {
+  const space = VALUE_SPACE * (high - low);
+  return {
+    low: low >= 0 ? Math.max(0, low - space) : low - space,
+    high: high <= 0 ? Math.min(0, high + space) : high + space,
+  };
+};
+
+/**
+ * zoomValueRange returns the range a chart rescales to when a bar or point is
+ * selected whose values span `own`, or null to keep the scale of `all` values.
+ *
+ * It zooms only as far as needed for the amounts beside the values to fit,
+ * which `fits` tells for a range. The scale stays for the largest value of the
+ * chart and for a single value, as there is nothing to tell apart. The range
+ * does not cross zero unless the values do, and it does not make tiny
+ * differences look large. Where the amounts fit on none, it is the closest one,
+ * unless that would hardly enlarge anything.
+ */
+export const zoomValueRange = (
+  all: ValueRange,
+  own: ValueRange,
+  fits: (range: ValueRange) => boolean,
+): ValueRange | null => {
+  const largest = ({ low, high }: ValueRange): number =>
+    Math.max(Math.abs(low), Math.abs(high));
+  const full = addValueSpace(all);
+  if (own.low === own.high || largest(own) >= largest(all) || fits(full)) {
+    return null;
+  }
+  const size = Math.max(
+    own.high - own.low,
+    ZOOM_MIN_RANGE * (all.high - all.low),
+  );
+  // Values close to each other sit in the middle of the smallest range, moved
+  // where it would cross zero.
+  let low = (own.low + own.high - size) / 2;
+  if (own.low >= 0) {
+    low = Math.max(0, low);
+  } else if (own.high <= 0) {
+    low = Math.min(-size, low);
+  }
+  const closest = addValueSpace({ low, high: low + size });
+
+  const between = (from: number, to: number, share: number): number =>
+    from + (to - from) * share;
+  for (let step = 1; step <= ZOOM_STEPS; step++) {
+    const share = step / ZOOM_STEPS;
+    const range = {
+      low: between(full.low, closest.low, share),
+      high: between(full.high, closest.high, share),
+    };
+    if (own.low >= 0) range.low = Math.max(0, range.low);
+    if (own.high <= 0) range.high = Math.min(0, range.high);
+    if (fits(range)) {
+      return range;
+    }
+  }
+  return closest.high - closest.low > ZOOM_MAX_RANGE * (full.high - full.low)
+    ? null
+    : closest;
 };
 
 /**

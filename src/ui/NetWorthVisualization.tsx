@@ -18,10 +18,12 @@ import {
   formatExactValue,
   makeChartSegment,
   makeStartingBalanceSegment,
+  NET_WORTH_CLASS,
   splitXAxisLabel,
   useStableListener,
   useYAxisOffset,
 } from './chartInteraction';
+import { HeadingWithNote } from './SharedStyles';
 import Chartist, { ILineChartOptions } from 'chartist';
 import type { Moment } from 'moment';
 import React from 'react';
@@ -30,19 +32,10 @@ import styled from 'styled-components';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-/**
- * Heading places the "Net Worth" title and its "Assets minus liabilities"
- * description on the same line. The description keeps its regular (non-heading)
- * text size and is baseline-aligned with the title.
- */
-const Heading = styled.div`
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-`;
+const Chart = styled.div<{ $selected: boolean }>`
+  /* With a selection, a click anywhere on the chart clears it. */
+  ${({ $selected }) => ($selected ? 'cursor: pointer;' : '')}
 
-const Chart = styled.div`
   .ct-label {
     color: var(--text-muted);
   }
@@ -145,7 +138,7 @@ export const NetWorthVisualization: React.FC<{
   );
 
   const data = {
-    series: [points],
+    series: [{ className: NET_WORTH_CLASS, data: points }],
   };
 
   // The axis spans whole days: the points and ticks sit at local midnight, so
@@ -203,7 +196,7 @@ export const NetWorthVisualization: React.FC<{
       }
       const node = dpoint.element.getNode();
       const onSelect = (): void => {
-        if (props.selectedSegment?.index === dpoint.index) {
+        if (props.selectedSegment) {
           props.setSelectedSegment(null);
           return;
         }
@@ -233,17 +226,18 @@ export const NetWorthVisualization: React.FC<{
 
   return (
     <>
-      <Heading>
+      <HeadingWithNote>
         <h2>Net Worth</h2>
         <i>Assets minus liabilities</i>
-      </Heading>
+      </HeadingWithNote>
 
       <Chart
+        $selected={props.selectedSegment !== null}
         onClick={(e) => {
-          // Clicking a point toggles its own selection (handled on the element
-          // itself); a click on any empty part of the chart clears it.
+          // Points handle their own clicks (see onSelect); a click anywhere
+          // else on the chart clears the selection too.
           const target = e.target as Element;
-          if (target.closest('.ct-point, .ct-point-label, .ct-hit-target')) {
+          if (target.closest('.ct-point, .ct-hit-target')) {
             return;
           }
           props.setSelectedSegment(null);

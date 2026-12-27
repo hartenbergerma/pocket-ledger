@@ -119,9 +119,10 @@ export class SettingsTab extends PluginSettingTab {
             name: 'Account name segments',
             desc:
               'How much of each account name the transaction and recurring ' +
-              'lists show, counted in segments (the parts between colons) ' +
-              'from the end. e.g. for "Expenses:Housing:Rent", 2 segments ' +
-              'show "Housing:Rent" and 1 segment shows "Rent".',
+              'lists and the chart legend show, counted in segments (the ' +
+              'parts between colons) from the end. e.g. for ' +
+              '"Expenses:Housing:Rent", 2 segments show "Housing:Rent" and ' +
+              '1 segment shows "Rent".',
             control: {
               type: 'dropdown',
               key: 'accountNameSegments',

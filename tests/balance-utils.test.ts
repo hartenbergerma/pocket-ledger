@@ -1,16 +1,20 @@
 import {
+  addValueSpace,
   ChartData,
   DailyAccountBalanceChangeMap,
   findChildAccounts,
+  linesValueRange,
   makeBalanceData,
   makeDailyAccountBalanceChangeMap,
   makeDailyBalanceMap,
   makeNetWorthDeltaData,
   makePeriodDeltaData,
   makeStackedDeltaData,
+  stackBars,
   stackedAccountNames,
   stackedValueRange,
   visibleChartBuckets,
+  zoomValueRange,
 } from '../src/balance-utils';
 import { EnhancedTransaction, FileBlock } from '../src/parser';
 import * as moment from 'moment';
@@ -497,6 +501,143 @@ describe('make account visualization data', () => {
       ).toEqual([{ x: '2021-12-01', y: null }]);
     });
   });
+  describe('stackBars()', () => {
+    test('places positive values above zero and negative ones below', () => {
+      expect(stackBars([10, -5, null, 20, -1])).toEqual([
+        { from: 0, to: 10 },
+        { from: 0, to: -5 },
+        { from: 10, to: 10 },
+        { from: 10, to: 30 },
+        { from: -5, to: -6 },
+      ]);
+    });
+  });
+
+  describe('linesValueRange()', () => {
+    const line = (...ys: (number | null)[]): ChartData =>
+      ys.map((y, i) => ({ x: String(i), y }));
+    const lines = [line(0, 300, 1000, null), line(-100, 500, null, null)];
+
+    test('fits the values of all dates or of one', () => {
+      expect(linesValueRange(lines)).toEqual({ low: -100, high: 1000 });
+      expect(linesValueRange(lines, 1)).toEqual({ low: 300, high: 500 });
+      expect(linesValueRange(lines, 2)).toEqual({ low: 1000, high: 1000 });
+    });
+
+    test('is null without a value', () => {
+      expect(linesValueRange(lines, 3)).toBeNull();
+      expect(linesValueRange(lines, 7)).toBeNull();
+      expect(linesValueRange([])).toBeNull();
+    });
+  });
+
+  describe('addValueSpace()', () => {
+    test('adds a little on both sides', () => {
+      expect(addValueSpace({ low: -400, high: 600 })).toEqual({
+        low: -430,
+        high: 630,
+      });
+    });
+
+    test('does not cross zero unless the values do', () => {
+      expect(addValueSpace({ low: 0, high: 1000 })).toEqual({
+        low: 0,
+        high: 1030,
+      });
+      expect(addValueSpace({ low: -1010, high: -10 })).toEqual({
+        low: -1040,
+        high: 0,
+      });
+    });
+  });
+
+  describe('zoomValueRange()', () => {
+    const all = { low: -1000, high: 3000 };
+    const never = (): boolean => false;
+    /** The amounts fit once the chart covers no more than `size`. */
+    const fitsWithin =
+      (size: number) =>
+      ({ low, high }: { low: number; high: number }): boolean =>
+        high - low <= size;
+
+    test('keeps the scale when the amounts fit on it', () => {
+      const own = { low: -400, high: 600 };
+      expect(zoomValueRange(all, own, fitsWithin(4300))).toBeNull();
+    });
+
+    test('zooms no further than the amounts need', () => {
+      const own = { low: -400, high: 600 };
+      const range = zoomValueRange(all, own, fitsWithin(3000));
+      // Between the full scale (-1120 to 3120) and the closest (-430 to 630).
+      expect(range?.low).toBeCloseTo(-850.9);
+      expect(range?.high).toBeCloseTo(2148.9);
+    });
+
+    test('zooms to the values and a little space at most', () => {
+      expect(zoomValueRange(all, { low: -400, high: 600 }, never)).toEqual({
+        low: -430,
+        high: 630,
+      });
+      expect(zoomValueRange(all, { low: 500, high: 1500 }, never)).toEqual({
+        low: 470,
+        high: 1530,
+      });
+    });
+
+    test('does not cross zero unless the values do', () => {
+      const above = { low: 10, high: 1010 };
+      expect(zoomValueRange(all, above, never)).toEqual({ low: 0, high: 1040 });
+      expect(zoomValueRange(all, above, fitsWithin(3000))?.low).toEqual(0);
+      const below = { low: -1010, high: -10 };
+      const debts = { low: -3000, high: 1000 };
+      expect(zoomValueRange(debts, below, never)).toEqual({
+        low: -1040,
+        high: 0,
+      });
+      expect(zoomValueRange(debts, below, fitsWithin(3000))?.high).toEqual(0);
+    });
+
+    test('covers at least a tenth of all values', () => {
+      expect(zoomValueRange(all, { low: 1000, high: 1100 }, never)).toEqual({
+        low: 838,
+        high: 1262,
+      });
+      expect(zoomValueRange(all, { low: 0, high: 10 }, never)).toEqual({
+        low: 0,
+        high: 412,
+      });
+      expect(zoomValueRange(all, { low: -20, high: -10 }, never)).toEqual({
+        low: -412,
+        high: 0,
+      });
+    });
+
+    test('keeps the scale for the largest value, above or below zero', () => {
+      expect(
+        zoomValueRange(
+          { low: -900, high: 1000 },
+          { low: 0, high: 1000 },
+          never,
+        ),
+      ).toBeNull();
+      expect(
+        zoomValueRange(
+          { low: -1000, high: 900 },
+          { low: -1000, high: 0 },
+          never,
+        ),
+      ).toBeNull();
+    });
+
+    test('keeps the scale for a single value', () => {
+      expect(zoomValueRange(all, { low: 500, high: 500 }, never)).toBeNull();
+    });
+
+    test('keeps the scale when zooming would not help', () => {
+      expect(zoomValueRange(all, { low: -800, high: 2900 }, never)).toBeNull();
+    });
+  });
+
   describe('stackedValueRange()', () => {
     const series = (...ys: (number | null)[]): ChartData =>
       ys.map((y, i) => ({ x: String(i), y }));
@@ -507,10 +648,19 @@ describe('make account visualization data', () => {
       ).toEqual({ low: -40, high: 30 });
     });
 
-    test('fits every step of a stack that goes up and down again', () => {
-      expect(stackedValueRange([series(50), series(-80)], series(0))).toEqual({
-        low: -30,
+    test('stacks negative values down from zero', () => {
+      expect(stackedValueRange([series(50), series(-80)], null)).toEqual({
+        low: -80,
         high: 50,
+      });
+    });
+
+    test('fits a single period', () => {
+      const bars = [series(1000, 20), series(500, -5)];
+      expect(stackedValueRange(bars, null, 1)).toEqual({ low: -5, high: 20 });
+      expect(stackedValueRange(bars, series(0, 40), 1)).toEqual({
+        low: -5,
+        high: 40,
       });
     });
 
