@@ -1,11 +1,14 @@
-import { makeNetWorthData, visibleChartBuckets } from '../balance-utils';
+import {
+  getNetWorthAccounts,
+  makeNetWorthData,
+  visibleChartBuckets,
+} from '../balance-utils';
 import {
   Interval,
   makeAxisTicks,
   makeBucketNames,
   makeChartLabelFormatter,
 } from '../date-utils';
-import { union } from '../generic-utils';
 import { TransactionCache } from '../parser';
 import {
   addHitTarget,
@@ -113,10 +116,7 @@ export const NetWorthVisualization: React.FC<{
     props.endDate,
   );
   const netWorthAccounts = React.useMemo(
-    () =>
-      new Set(
-        union(props.txCache.assetAccounts, props.txCache.liabilityAccounts),
-      ),
+    () => getNetWorthAccounts(props.txCache),
     [props.txCache],
   );
 

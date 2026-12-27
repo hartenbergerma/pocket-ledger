@@ -1,12 +1,21 @@
 import { IntervalPeriod } from './date-utils';
-import { getWithDefault, roundCents } from './generic-utils';
-import { EnhancedTransaction } from './parser';
+import { getWithDefault, roundCents, union } from './generic-utils';
+import type { EnhancedTransaction, TransactionCache } from './parser';
 import type { Moment } from 'moment';
 
 export type ChartData = {
   x: string | number | Date;
   y: number | null;
 }[];
+
+/**
+ * getNetWorthAccounts returns the accounts that make up the net worth: all
+ * asset and liability accounts.
+ */
+export const getNetWorthAccounts = (
+  txCache: Pick<TransactionCache, 'assetAccounts' | 'liabilityAccounts'>,
+): Set<string> =>
+  new Set(union(txCache.assetAccounts, txCache.liabilityAccounts));
 
 /**
  * calcNetWorth sums the balances of the provided net worth accounts (normally
@@ -136,6 +145,111 @@ export const makePeriodDeltaData = (
 };
 
 /**
+ * makeStackedDeltaData creates the data points of makePeriodDeltaData for
+ * several accounts whose bars are stacked. An account includes its
+ * sub-accounts, so when some of those are shown as well, their part is left
+ * out of the account's own bar: otherwise the stack would count it twice.
+ */
+export const makeStackedDeltaData = (
+  dailyAccountBalanceMap: Map<string, Map<string, number>>,
+  periods: IntervalPeriod[],
+  accounts: string[],
+  allAccounts: string[],
+): ChartData[] => {
+  const totals = new Map(
+    accounts.map((account) => [
+      account,
+      makePeriodDeltaData(
+        dailyAccountBalanceMap,
+        periods,
+        account,
+        allAccounts,
+      ),
+    ]),
+  );
+  return accounts.map((account) => {
+    // Only the topmost shown sub-accounts: they include the ones below them.
+    const below = findChildAccounts(account, accounts);
+    const topmost = below.filter(
+      (child) => !below.some((other) => child.startsWith(other + ':')),
+    );
+    return (totals.get(account) ?? []).map((point, i) => ({
+      x: point.x,
+      y:
+        point.y === null
+          ? null
+          : roundCents(
+              topmost.reduce(
+                (rest, child) => rest - (totals.get(child)?.[i].y ?? 0),
+                point.y,
+              ),
+            ),
+    }));
+  });
+};
+
+/**
+ * stackedAccountNames names the bars of makeStackedDeltaData for the legend.
+ * An account shown with some of its sub-accounts has only the rest in its own
+ * bar, and its name says so. The name is null while nothing is left for that
+ * bar in any period.
+ */
+export const stackedAccountNames = (
+  accounts: string[],
+  deltas: ChartData[],
+): (string | null)[] =>
+  accounts.map((account, i) => {
+    if (findChildAccounts(account, accounts).length === 0) {
+      return account;
+    }
+    return deltas[i].some((point) => point.y) ? `${account} (other)` : null;
+  });
+
+/**
+ * makeNetWorthDeltaData creates one data point per period, representing the
+ * change in net worth over exactly that period (see makePeriodDeltaData).
+ */
+export const makeNetWorthDeltaData = (
+  dailyAccountBalanceMap: Map<string, Map<string, number>>,
+  periods: IntervalPeriod[],
+  netWorthAccounts: Set<string>,
+): ChartData =>
+  periods.map(({ start, end }) => {
+    const x = start.format('YYYY-MM-DD');
+    const after = dailyAccountBalanceMap.get(end.format('YYYY-MM-DD'));
+    const before = dailyAccountBalanceMap.get(
+      start.clone().subtract(1, 'day').format('YYYY-MM-DD'),
+    );
+
+    // Both dates before any data → gap in the chart.
+    if (!after && !before) {
+      return { x, y: null };
+    }
+    const net = (balances?: Map<string, number>): number =>
+      balances ? calcNetWorth(balances, netWorthAccounts) : 0;
+    return { x, y: roundCents(net(after) - net(before)) };
+  });
+
+/**
+ * stackedValueRange returns the lowest and highest value a chart must show to
+ * fit bars stacked on top of each other from zero, and a line drawn over them.
+ */
+export const stackedValueRange = (
+  bars: ChartData[],
+  line: ChartData,
+): { low: number; high: number } => {
+  const values = [0, ...line.map((point) => point.y ?? 0)];
+  line.forEach((_, i) => {
+    let top = 0;
+    bars.forEach((bar) => {
+      top += bar[i]?.y ?? 0;
+      values.push(top);
+    });
+  });
+  return { low: Math.min(...values), high: Math.max(...values) };
+};
+
+/**
  * findChildAccounts returns a list of accounts which are children to the
  * provided account.
  */
@@ -144,68 +258,6 @@ export const findChildAccounts = (
   accounts: string[],
 ): string[] =>
   accounts.filter((candidate) => candidate.startsWith(account + ':'));
-
-interface RootNode {
-  children: TreeNode[];
-}
-
-interface TreeNode {
-  exists: boolean;
-  label: string;
-  children: TreeNode[];
-}
-
-const renderTree = (
-  output: string[],
-  node: RootNode | TreeNode,
-  path?: string,
-): void => {
-  let newPath: string | undefined;
-  if ('label' in node) {
-    newPath = path ? [path, node.label].join(':') : node.label;
-    if (node.children.length !== 1 && node.exists) {
-      output.push(newPath);
-    }
-  }
-  node.children.forEach((child) => renderTree(output, child, newPath));
-};
-
-/**
- * removeDuplicateAccounts accepts a list of account names and removes any which
- * only have a single child. For example, if given the input:
- * - Liabilities
- * - Liabilities:Credit
- * - Liabilities:Credit:Chase
- * - Liabilities:Credit:Citi
- * it would remove "Liabilities" because it only has a single child
- * ("Liabilities:Credit").
- */
-export const removeDuplicateAccounts = (input: string[]): string[] => {
-  const tree: RootNode = { children: [] };
-
-  input.forEach((path) => {
-    let parentNode = tree;
-    path.split(':').forEach((segment, i, segments) => {
-      const lastSegment = segments.length === i + 1;
-      let node = parentNode.children.find(({ label }) => label === segment);
-      if (!node) {
-        node = {
-          exists: lastSegment,
-          label: segment,
-          children: [],
-        };
-        parentNode.children.push(node);
-      } else if (lastSegment) {
-        node.exists = true;
-      }
-      parentNode = node;
-    });
-  });
-
-  const output: string[] = [];
-  renderTree(output, tree);
-  return output;
-};
 
 /**
  * Of the format <'YYYY-MM-DD': <'l:Credit:Chase': -450>>

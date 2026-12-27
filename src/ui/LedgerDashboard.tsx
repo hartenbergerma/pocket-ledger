@@ -1,4 +1,10 @@
 import {
+  AccountSelection,
+  isFiltered,
+  NET_WORTH_ONLY,
+  selectionCount,
+} from '../account-selection';
+import {
   makeDailyAccountBalanceChangeMap,
   makeDailyBalanceMap,
 } from '../balance-utils';
@@ -261,12 +267,79 @@ const useDateRange = (
 const MobileStyles = styled.div`
   padding-bottom: 48px;
 
+  /* One button to look at: the left part opens the list, and while accounts
+     are selected the right part clears them. */
   .ledger-mobile-account-toggle {
+    display: flex;
+    align-items: stretch;
+    box-sizing: border-box;
     width: 100%;
-    text-align: left;
     margin: 8px 0;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: var(--button-radius);
+    background: var(--interactive-normal);
+  }
+
+  .ledger-mobile-account-toggle.is-filtered {
+    border-color: var(--interactive-accent);
+  }
+
+  /* The doubled selector outranks Obsidian's own mobile button styles. */
+  && .ledger-mobile-account-toggle button {
+    height: auto;
+    min-height: 44px;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-normal);
+  }
+
+  && .ledger-mobile-account-toggle button.ledger-mobile-account-open {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 12px;
+  }
+
+  /* Keeps the label in the middle of the whole button beside the ×. */
+  && .is-filtered button.ledger-mobile-account-open {
+    padding: 0 0 0 48px;
+  }
+
+  && .ledger-mobile-account-toggle button.ledger-mobile-account-clear {
+    display: flex;
+    flex: 0 0 48px;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    padding: 0;
+    border-left: 1px solid
+      color-mix(in srgb, var(--text-muted) 40%, transparent);
+  }
+
+  .ledger-mobile-account-clear svg {
+    display: block;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
   }
 `;
+
+/** ClearIcon is the × of the button that clears the account filter. */
+const ClearIcon = (): JSX.Element => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <path d="M6 6 L18 18 M18 6 L6 18" />
+  </svg>
+);
 
 const MobileDashboard: React.FC<{
   settings: ISettings;
@@ -288,7 +361,8 @@ const MobileDashboard: React.FC<{
     endDate,
     interval,
   } = useDateRange(props.txCache, 'month');
-  const [selectedAccounts, setSelectedAccounts] = React.useState<string[]>([]);
+  const [selection, setSelection] =
+    React.useState<AccountSelection>(NET_WORTH_ONLY);
   const [accountsExpanded, setAccountsExpanded] = React.useState(false);
   // The search text filters both the transaction and the recurring list.
   // Clicking a tag or recurring pill adds (or removes) its token.
@@ -303,7 +377,7 @@ const MobileDashboard: React.FC<{
   // the set of accounts changes.
   React.useEffect(() => {
     setSelectedSegment(null);
-  }, [dateRange, startDate, endDate, selectedAccounts]);
+  }, [dateRange, startDate, endDate, selection]);
 
   return (
     <MobileStyles>
@@ -315,20 +389,38 @@ const MobileDashboard: React.FC<{
         onCustomDatesChange={setCustomDates}
       />
 
-      <button
-        className="ledger-mobile-account-toggle"
-        onClick={() => setAccountsExpanded(!accountsExpanded)}
+      <div
+        className={`ledger-mobile-account-toggle${
+          isFiltered(selection) ? ' is-filtered' : ''
+        }`}
       >
-        {accountsExpanded ? '▾' : '▸'} Filter by account
-        {selectedAccounts.length > 0
-          ? ` (${selectedAccounts.length} selected)`
-          : ''}
-      </button>
+        <button
+          type="button"
+          className="ledger-mobile-account-open"
+          aria-expanded={accountsExpanded}
+          onClick={() => setAccountsExpanded(!accountsExpanded)}
+        >
+          {accountsExpanded ? '▾' : '▸'} Filter by account
+          {isFiltered(selection)
+            ? ` (${selectionCount(selection)} selected)`
+            : ''}
+        </button>
+        {isFiltered(selection) ? (
+          <button
+            type="button"
+            className="ledger-mobile-account-clear"
+            aria-label="Clear account filter"
+            onClick={() => setSelection(NET_WORTH_ONLY)}
+          >
+            <ClearIcon />
+          </button>
+        ) : null}
+      </div>
       {accountsExpanded ? (
         <AccountsList
           txCache={props.txCache}
-          selectedAccounts={selectedAccounts}
-          setSelectedAccounts={setSelectedAccounts}
+          selection={selection}
+          setSelection={setSelection}
           dailyAccountBalanceMap={dailyAccountBalanceMap}
           currencySymbol={props.settings.currencySymbol}
         />
@@ -340,7 +432,7 @@ const MobileDashboard: React.FC<{
 
       {ledgerIsEmpty(props.txCache) ? (
         <ChartPlaceholder />
-      ) : selectedAccounts.length === 0 ? (
+      ) : !isFiltered(selection) ? (
         <NetWorthVisualization
           dailyAccountBalanceMap={dailyAccountBalanceMap}
           startDate={startDate}
@@ -354,8 +446,8 @@ const MobileDashboard: React.FC<{
       ) : (
         <AccountVisualization
           dailyAccountBalanceMap={dailyAccountBalanceMap}
-          allAccounts={props.txCache.accounts}
-          selectedAccounts={selectedAccounts}
+          txCache={props.txCache}
+          selection={selection}
           startDate={startDate}
           endDate={endDate}
           interval={interval}
@@ -382,7 +474,7 @@ const MobileDashboard: React.FC<{
         onAdd={add}
         txCache={props.txCache}
         updater={props.updater}
-        selectedAccounts={selectedAccounts}
+        selectedAccounts={selection.accounts}
         search={search}
         onSearchChange={setSearch}
         startDate={startDate}
@@ -422,7 +514,8 @@ const DesktopDashboard: React.FC<{
     endDate,
     interval,
   } = useDateRange(props.txCache, 'month');
-  const [selectedAccounts, setSelectedAccounts] = React.useState<string[]>([]);
+  const [selection, setSelection] =
+    React.useState<AccountSelection>(NET_WORTH_ONLY);
   // The search text filters both the transaction and the recurring list.
   // Clicking a tag or recurring pill adds (or removes) its token.
   const [search, setSearch] = React.useState('');
@@ -436,7 +529,7 @@ const DesktopDashboard: React.FC<{
   // the set of accounts changes.
   React.useEffect(() => {
     setSelectedSegment(null);
-  }, [dateRange, startDate, endDate, selectedAccounts]);
+  }, [dateRange, startDate, endDate, selection]);
 
   // The accounts list is a side panel; everything else sits in the main
   // column in the same order as on mobile, starting with the time frame
@@ -447,8 +540,8 @@ const DesktopDashboard: React.FC<{
         <FlexSidebar>
           <AccountsList
             txCache={props.txCache}
-            selectedAccounts={selectedAccounts}
-            setSelectedAccounts={setSelectedAccounts}
+            selection={selection}
+            setSelection={setSelection}
             dailyAccountBalanceMap={dailyAccountBalanceMap}
             currencySymbol={props.settings.currencySymbol}
           />
@@ -466,7 +559,7 @@ const DesktopDashboard: React.FC<{
           ) : null}
           {ledgerIsEmpty(props.txCache) ? (
             <ChartPlaceholder />
-          ) : selectedAccounts.length === 0 ? (
+          ) : !isFiltered(selection) ? (
             <NetWorthVisualization
               dailyAccountBalanceMap={dailyAccountBalanceMap}
               startDate={startDate}
@@ -480,8 +573,8 @@ const DesktopDashboard: React.FC<{
           ) : (
             <AccountVisualization
               dailyAccountBalanceMap={dailyAccountBalanceMap}
-              allAccounts={props.txCache.accounts}
-              selectedAccounts={selectedAccounts}
+              txCache={props.txCache}
+              selection={selection}
               startDate={startDate}
               endDate={endDate}
               interval={interval}
@@ -508,7 +601,7 @@ const DesktopDashboard: React.FC<{
             pageSize={20}
             txCache={props.txCache}
             updater={props.updater}
-            selectedAccounts={selectedAccounts}
+            selectedAccounts={selection.accounts}
             search={search}
             onSearchChange={setSearch}
             startDate={startDate}

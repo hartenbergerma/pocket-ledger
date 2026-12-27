@@ -184,6 +184,11 @@ export type ChartDrawEvent =
 /** What Chartist passes to a `created` listener (the fields used here). */
 export interface ChartCreatedEvent {
   svg?: ChartSvg;
+  chartRect?: { x1: number; y1: number; x2: number; y2: number };
+  axisY?: {
+    /** The distance of a value from the bottom of the chart, in pixels. */
+    projectValue(value: number): number;
+  };
 }
 
 /**

@@ -1,19 +1,28 @@
+import type { AccountSelection } from '../account-selection';
 import {
+  ChartData,
+  getNetWorthAccounts,
   makeBalanceData,
-  makePeriodDeltaData,
-  removeDuplicateAccounts,
+  makeNetWorthData,
+  makeNetWorthDeltaData,
+  makeStackedDeltaData,
+  stackedAccountNames,
+  stackedValueRange,
   visibleChartBuckets,
 } from '../balance-utils';
 import {
   Interval,
+  IntervalPeriod,
   makeAxisTicks,
   makeBucketNames,
   makeChartLabelFormatter,
   makeIntervalPeriods,
 } from '../date-utils';
+import type { TransactionCache } from '../parser';
 import {
   addHitTarget,
   alignYAxisLabel,
+  ChartCreatedEvent,
   ChartSegment,
   formatChartValue,
   formatExactValue,
@@ -121,6 +130,11 @@ const Chart = styled.div<{ $mobile: boolean }>`
     stroke-width: 14px;
   }
 
+  /* The net worth line over the bars (see drawLineOverBars). */
+  .ledger-chart-overlay {
+    pointer-events: none;
+  }
+
   /* When a bucket is selected, the bars in the other buckets are faded out so
   the selected bucket stands out. The selected bars keep their own width and
   per-account colors so the accounts remain distinguishable. */
@@ -146,8 +160,8 @@ const Chart = styled.div<{ $mobile: boolean }>`
 
 export const AccountVisualization: React.FC<{
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
-  allAccounts: string[];
-  selectedAccounts: string[];
+  txCache: TransactionCache;
+  selection: AccountSelection;
   startDate: Moment;
   endDate: Moment;
   interval: Interval;
@@ -158,7 +172,33 @@ export const AccountVisualization: React.FC<{
   // TODO: Set the default mode based on the type of account selected
   const [mode, setMode] = React.useState('balance');
 
-  const filteredAccounts = removeDuplicateAccounts(props.selectedAccounts);
+  const { accounts } = props.selection;
+  // The net worth, when selected too, is the first series of the chart.
+  const netWorthAccounts = React.useMemo(
+    () =>
+      props.selection.netWorth ? getNetWorthAccounts(props.txCache) : null,
+    [props.txCache, props.selection.netWorth],
+  );
+  // Each bar covers exactly one calendar-aligned period (clipped to the date
+  // range at both ends) and is labeled with the period it covers, so e.g. the
+  // bar with September's profit and loss sits centered on the September tick.
+  const periods = makeIntervalPeriods(
+    props.interval,
+    props.startDate,
+    props.endDate,
+  );
+  const deltas = makeStackedDeltaData(
+    props.dailyAccountBalanceMap,
+    periods,
+    accounts,
+    props.txCache.accounts,
+  );
+  // A name that is null gets no legend entry, but its series keeps its color,
+  // so the other accounts look the same in both charts.
+  const legend = [
+    ...(netWorthAccounts ? ['Net Worth'] : []),
+    ...(mode === 'pnl' ? stackedAccountNames(accounts, deltas) : accounts),
+  ];
   const dateBuckets = makeBucketNames(
     props.interval,
     props.startDate,
@@ -169,8 +209,9 @@ export const AccountVisualization: React.FC<{
     mode === 'balance' ? (
       <BalanceVisualization
         dailyAccountBalanceMap={props.dailyAccountBalanceMap}
-        allAccounts={props.allAccounts}
-        accounts={filteredAccounts}
+        allAccounts={props.txCache.accounts}
+        accounts={accounts}
+        netWorthAccounts={netWorthAccounts}
         dateBuckets={dateBuckets}
         startDate={props.startDate}
         endDate={props.endDate}
@@ -182,10 +223,9 @@ export const AccountVisualization: React.FC<{
     ) : (
       <DeltaVisualization
         dailyAccountBalanceMap={props.dailyAccountBalanceMap}
-        allAccounts={props.allAccounts}
-        accounts={filteredAccounts}
-        startDate={props.startDate}
-        endDate={props.endDate}
+        periods={periods}
+        deltas={deltas}
+        netWorthAccounts={netWorthAccounts}
         interval={props.interval}
         currencySymbol={props.currencySymbol}
         selectedSegment={props.selectedSegment}
@@ -211,11 +251,13 @@ export const AccountVisualization: React.FC<{
         </ChartTypeSelector>
         <Legend>
           <ul className="ct-legend">
-            {filteredAccounts.map((account, i) => (
-              <li key={account} className={`ct-series-${i}`}>
-                {account}
-              </li>
-            ))}
+            {legend.map((name, i) =>
+              name === null ? null : (
+                <li key={i} className={`ct-series-${i}`}>
+                  {name}
+                </li>
+              ),
+            )}
           </ul>
         </Legend>
       </ChartHeader>
@@ -246,6 +288,8 @@ const BalanceVisualization: React.FC<{
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
   allAccounts: string[];
   accounts: string[];
+  // The accounts that make up the net worth, or null while it is not shown.
+  netWorthAccounts: Set<string> | null;
   dateBuckets: string[];
   startDate: Moment;
   endDate: Moment;
@@ -270,16 +314,29 @@ const BalanceVisualization: React.FC<{
     props.dateBuckets,
   );
 
+  const balances = props.accounts.map((account) =>
+    makeBalanceData(
+      props.dailyAccountBalanceMap,
+      visibleBuckets,
+      account,
+      props.allAccounts,
+    ),
+  );
+  if (props.netWorthAccounts) {
+    balances.unshift(
+      makeNetWorthData(
+        props.dailyAccountBalanceMap,
+        visibleBuckets,
+        props.netWorthAccounts,
+      ),
+    );
+  }
+
   const data = {
     // Position each point at its true date on a numeric time axis so the axis
     // ticks (placed at calendar boundaries) are decoupled from the points.
-    series: props.accounts.map((account) =>
-      makeBalanceData(
-        props.dailyAccountBalanceMap,
-        visibleBuckets,
-        account,
-        props.allAccounts,
-      ).map((d, i) => ({ x: xs[i], y: d.y })),
+    series: balances.map((points) =>
+      points.map((d, i) => ({ x: xs[i], y: d.y })),
     ),
   };
 
@@ -376,36 +433,90 @@ const BalanceVisualization: React.FC<{
   );
 };
 
+/** seriesClass is the class Chartist gives a series for its color. */
+const seriesClass = (index: number): string =>
+  `ct-series-${String.fromCharCode('a'.charCodeAt(0) + (index % 26))}`;
+
+/**
+ * drawLineOverBars draws one more series as a line over a finished bar chart,
+ * which Chartist cannot do itself. Each point sits in the middle of its bars.
+ * The line lets clicks through, so that they reach the bars behind it. The
+ * selected point is marked and shows its value, like on a line chart.
+ */
+const drawLineOverBars = (
+  { svg, chartRect, axisY }: ChartCreatedEvent,
+  values: (number | null)[],
+  selectedIndex: number | undefined,
+  currencySymbol: string,
+): void => {
+  if (!svg || !chartRect || !axisY) return;
+  const step = (chartRect.x2 - chartRect.x1) / values.length;
+  const points = values.map((value, i) =>
+    value === null
+      ? null
+      : {
+          x: chartRect.x1 + (i + 0.5) * step,
+          y: chartRect.y1 - axisY.projectValue(value),
+          value,
+        },
+  );
+
+  const group = svg.elem('g', {}, `${seriesClass(0)} ledger-chart-overlay`);
+  const path = points
+    // A new line starts after every gap.
+    .map((p, i) => (p ? `${points[i - 1] ? 'L' : 'M'}${p.x},${p.y}` : ''))
+    .join('');
+  group.elem('path', { d: path }, 'ct-line');
+  points.forEach((p, i) => {
+    if (!p) return;
+    const selected = i === selectedIndex;
+    group.elem(
+      'line',
+      { x1: p.x, y1: p.y, x2: p.x + 0.01, y2: p.y },
+      selected ? 'ct-point ct-point-selected' : 'ct-point',
+    );
+    if (selected) {
+      group
+        .elem(
+          'text',
+          { x: p.x, y: p.y - 12, 'text-anchor': 'middle' },
+          'ct-point-label',
+        )
+        .text(formatExactValue(p.value, currencySymbol));
+    }
+  });
+};
+
 const DeltaVisualization: React.FC<{
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
-  allAccounts: string[];
-  accounts: string[];
-  startDate: Moment;
-  endDate: Moment;
+  periods: IntervalPeriod[];
+  // The bars of each selected account (see makeStackedDeltaData).
+  deltas: ChartData[];
+  // The accounts that make up the net worth, or null while it is not shown.
+  netWorthAccounts: Set<string> | null;
   interval: Interval;
   currencySymbol: string;
   selectedSegment: ChartSegment | null;
   setSelectedSegment: (segment: ChartSegment | null) => void;
 }> = (props): JSX.Element => {
-  // Each bar covers exactly one calendar-aligned period (clipped to the date
-  // range at both ends) and is labeled with the period it covers, so e.g. the
-  // bar with September's profit and loss sits centered on the September tick.
-  const periods = makeIntervalPeriods(
-    props.interval,
-    props.startDate,
-    props.endDate,
-  );
+  const { periods, deltas } = props;
+  // The change in net worth is a line over the bars: stacked with the accounts
+  // it is made of, it would count their amounts twice.
+  const netWorthDeltas = props.netWorthAccounts
+    ? makeNetWorthDeltaData(
+        props.dailyAccountBalanceMap,
+        periods,
+        props.netWorthAccounts,
+      )
+    : null;
 
   const data = {
     labels: periods.map((period) => period.start.format('YYYY-MM-DD')),
-    series: props.accounts.map((account) =>
-      makePeriodDeltaData(
-        props.dailyAccountBalanceMap,
-        periods,
-        account,
-        props.allAccounts,
-      ),
-    ),
+    // The net worth takes the first color, as in the legend.
+    series: deltas.map((points, i) => ({
+      className: seriesClass(netWorthDeltas ? i + 1 : i),
+      data: points,
+    })),
   };
 
   const yAxis = useYAxisOffset();
@@ -420,6 +531,8 @@ const DeltaVisualization: React.FC<{
       labelInterpolationFnc: (value: number) =>
         formatChartValue(value, props.currencySymbol),
       offset: yAxis.offset,
+      // Chartist only scales the axis to the bars, so make room for the line.
+      ...(netWorthDeltas ? stackedValueRange(deltas, netWorthDeltas) : {}),
     },
     axisX: {
       labelInterpolationFnc: makeChartLabelFormatter(
@@ -430,7 +543,17 @@ const DeltaVisualization: React.FC<{
   };
 
   const listener = useStableListener({
-    created: yAxis.onCreated,
+    created: (chart) => {
+      yAxis.onCreated(chart);
+      if (netWorthDeltas) {
+        drawLineOverBars(
+          chart,
+          netWorthDeltas.map((point) => point.y),
+          props.selectedSegment?.index,
+          props.currencySymbol,
+        );
+      }
+    },
     draw: (dpoint) => {
       if (splitXAxisLabel(dpoint)) return;
       if (alignYAxisLabel(dpoint)) return;

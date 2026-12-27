@@ -1,11 +1,15 @@
 import {
+  ChartData,
   DailyAccountBalanceChangeMap,
   findChildAccounts,
   makeBalanceData,
   makeDailyAccountBalanceChangeMap,
   makeDailyBalanceMap,
+  makeNetWorthDeltaData,
   makePeriodDeltaData,
-  removeDuplicateAccounts,
+  makeStackedDeltaData,
+  stackedAccountNames,
+  stackedValueRange,
   visibleChartBuckets,
 } from '../src/balance-utils';
 import { EnhancedTransaction, FileBlock } from '../src/parser';
@@ -18,83 +22,6 @@ const emptyBlock: FileBlock = {
   lastLine: -1,
   block: '',
 };
-
-describe('removeDuplicateAccounts()', () => {
-  test('When there is only one account with one layer', () => {
-    const input = ['Liabilities'];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(input);
-  });
-  test('When there is only one account with multiple layers', () => {
-    const input = ['Liabilities:Credit:Chase'];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(input);
-  });
-  test('When there are two unrelated accounts', () => {
-    const input = ['Liabilities:Credit:Chase', 'Expenses:Food'];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(input);
-  });
-  test('When there are two accounts that overlap', () => {
-    const input = ['Liabilities:Credit:Chase', 'Liabilities:Loans'];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(input);
-  });
-  test('When there are two are parent accounts to keep', () => {
-    const input = [
-      'Liabilities:Credit:Chase',
-      'Liabilities:Loans',
-      'Liabilities',
-    ];
-    const expected = [
-      'Liabilities',
-      'Liabilities:Credit:Chase',
-      'Liabilities:Loans',
-    ];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(expected);
-  });
-  test('When there are two are parent accounts to keep in a different order', () => {
-    const input = [
-      'Liabilities',
-      'Liabilities:Credit:Chase',
-      'Liabilities:Loans',
-    ];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(input);
-  });
-  test('When there are parent accounts to remove', () => {
-    const input = [
-      'Liabilities',
-      'Liabilities:Credit:Chase',
-      'Liabilities:Credit',
-      'Liabilities:Loans',
-    ];
-    const expected = [
-      'Liabilities',
-      'Liabilities:Credit:Chase',
-      'Liabilities:Loans',
-    ];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(expected);
-  });
-  test('When there are multiple parents to remove', () => {
-    const input = [
-      'Liabilities',
-      'Liabilities:Credit:Chase',
-      'Liabilities:Credit',
-      'Liabilities:Loans:House',
-      'Liabilities:Loans',
-    ];
-    const expected = [
-      'Liabilities',
-      'Liabilities:Credit:Chase',
-      'Liabilities:Loans:House',
-    ];
-    const result = removeDuplicateAccounts(input);
-    expect(result).toEqual(expected);
-  });
-});
 
 describe('Balance maps', () => {
   const tx4: EnhancedTransaction = {
@@ -459,6 +386,139 @@ describe('make account visualization data', () => {
         allAccounts,
       );
       expect(result).toEqual([{ x: '2021-12-01', y: null }]);
+    });
+  });
+  describe('makeStackedDeltaData()', () => {
+    const accounts = [
+      'Income',
+      'Income:Salary',
+      'Income:Salary:Bonus',
+      'Income:Gifts',
+    ];
+    const map = new Map([
+      [
+        '2021-12-14',
+        new Map([
+          ['Income', 1],
+          ['Income:Salary', 100],
+          ['Income:Salary:Bonus', 20],
+          ['Income:Gifts', 5],
+        ]),
+      ],
+    ]);
+    const periods = [
+      { start: moment('2021-12-01'), end: moment('2021-12-02') },
+      { start: moment('2021-12-14'), end: moment('2021-12-14') },
+    ];
+    const values = (shown: string[]): (number | null)[] =>
+      makeStackedDeltaData(map, periods, shown, accounts).map(
+        (points) => points[1].y,
+      );
+
+    test('an account shown without its sub-accounts keeps its total', () => {
+      expect(values(['Income'])).toEqual([126]);
+      expect(values(['Income:Salary', 'Income:Gifts'])).toEqual([120, 5]);
+    });
+
+    test('leaves out the shown sub-accounts, in any order', () => {
+      expect(values(['Income', 'Income:Salary'])).toEqual([6, 120]);
+      expect(values(['Income:Salary', 'Income'])).toEqual([120, 6]);
+    });
+
+    test('leaves out nested sub-accounts only once', () => {
+      expect(values(accounts)).toEqual([1, 100, 20, 5]);
+      expect(values(['Income', 'Income:Salary:Bonus'])).toEqual([106, 20]);
+    });
+
+    test('periods before any data stay a gap', () => {
+      expect(
+        makeStackedDeltaData(
+          map,
+          periods,
+          ['Income', 'Income:Salary'],
+          accounts,
+        ).map((points) => points[0].y),
+      ).toEqual([null, null]);
+    });
+  });
+  describe('stackedAccountNames()', () => {
+    const points = (...ys: (number | null)[]): ChartData =>
+      ys.map((y, i) => ({ x: String(i), y }));
+
+    test('marks an account whose bar holds only the rest', () => {
+      expect(
+        stackedAccountNames(
+          ['Income', 'Income:Salary'],
+          [points(null, 0, 6), points(null, 0, 120)],
+        ),
+      ).toEqual(['Income (other)', 'Income:Salary']);
+    });
+
+    test('leaves out the rest when there is none in any period', () => {
+      expect(
+        stackedAccountNames(
+          ['Income', 'Income:Salary'],
+          [points(null, 0, 0), points(null, 0, 120)],
+        ),
+      ).toEqual([null, 'Income:Salary']);
+    });
+
+    test('keeps an account without shown sub-accounts even when empty', () => {
+      expect(stackedAccountNames(['Income'], [points(0, 0)])).toEqual([
+        'Income',
+      ]);
+    });
+  });
+  describe('makeNetWorthDeltaData()', () => {
+    const netWorthAccounts = new Set(['Credit:Citi']);
+
+    test('is the change of only the net worth accounts per period', () => {
+      const periods = buckets.map((day) => ({
+        start: moment(day),
+        end: moment(day),
+      }));
+      expect(
+        makeNetWorthDeltaData(balanceMap, periods, netWorthAccounts),
+      ).toEqual([
+        { x: '2021-12-14', y: -20 },
+        { x: '2021-12-15', y: 0 },
+        { x: '2021-12-16', y: -130 },
+        { x: '2021-12-17', y: -100 },
+      ]);
+    });
+
+    test('periods entirely before any data produce a gap', () => {
+      expect(
+        makeNetWorthDeltaData(
+          balanceMap,
+          [{ start: moment('2021-12-01'), end: moment('2021-12-02') }],
+          netWorthAccounts,
+        ),
+      ).toEqual([{ x: '2021-12-01', y: null }]);
+    });
+  });
+  describe('stackedValueRange()', () => {
+    const series = (...ys: (number | null)[]): ChartData =>
+      ys.map((y, i) => ({ x: String(i), y }));
+
+    test('fits the stacked bars and the line', () => {
+      expect(
+        stackedValueRange([series(10, -5), series(20, -5)], series(-40, 15)),
+      ).toEqual({ low: -40, high: 30 });
+    });
+
+    test('fits every step of a stack that goes up and down again', () => {
+      expect(stackedValueRange([series(50), series(-80)], series(0))).toEqual({
+        low: -30,
+        high: 50,
+      });
+    });
+
+    test('always contains zero and skips gaps', () => {
+      expect(stackedValueRange([series(null, 5)], series(null, 7))).toEqual({
+        low: 0,
+        high: 7,
+      });
     });
   });
   describe('visibleChartBuckets()', () => {
