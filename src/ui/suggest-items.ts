@@ -1,3 +1,8 @@
+/** The suggestion list shows at most this tall (about seven entries). */
+export const MAX_LIST_HEIGHT = 240;
+/** The list is at least this wide, even below a narrower field. */
+export const MIN_LIST_WIDTH = 280;
+
 export interface SuggestItem {
   value: string;
   // 0 for the main suggestions, 1 for the "other" group.

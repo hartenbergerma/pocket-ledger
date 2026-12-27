@@ -1,4 +1,12 @@
+import type { EnhancedExpenseLine } from './parser';
+import {
+  formatRecurringTransaction,
+  materializeTransaction,
+  nextNominalDate,
+  RecurringTransaction,
+} from './recurring';
 import type { ISettings } from './settings';
+import { formatTransaction } from './transaction-utils';
 import type { Moment } from 'moment';
 
 /**
@@ -31,7 +39,9 @@ export const openingBalancesAccount = (settings: ISettings): string =>
 /**
  * exampleLedger returns the example ledger's contents, with the account
  * prefixes and the currency symbol from the settings and dates in the month
- * before `today` (the dashboard shows the last month by default).
+ * before `today` (the dashboard shows the last month by default). Of its two
+ * recurring transactions, one is due today and the other, the rent, was last
+ * booked in that month.
  */
 export const exampleLedger = (settings: ISettings, today: Moment): string => {
   const assets = prefix(settings.assetAccountsPrefix);
@@ -51,6 +61,59 @@ export const exampleLedger = (settings: ISettings, today: Moment): string => {
   ): string =>
     `${daysAgo(days)} ${payee}\n    ${from}    ${$}-${amount}\n    ${to}\n`;
 
+  const line = (
+    account: string,
+    amount: number,
+    derived?: true,
+  ): EnhancedExpenseLine => ({
+    account,
+    dealiasedAccount: account,
+    amount,
+    currency: $,
+    derived,
+    reconcile: '',
+  });
+  // A monthly schedule, next on `next`. It does not move to a working day, or
+  // nothing would be due in an example made on a weekend.
+  const monthly = (
+    id: string,
+    next: Moment,
+    payee: string,
+    from: string,
+    amount: number,
+    to: string,
+  ): RecurringTransaction => ({
+    id,
+    intervalCount: 1,
+    unit: 'month',
+    dayOfMonth: next.date(),
+    nextDate: next.format('YYYY-MM-DD'),
+    adjustToWorkday: false,
+    payee,
+    expenselines: [line(from, -amount), line(to, amount, true)],
+  });
+  const subscription = monthly(
+    'examplestream',
+    today,
+    'Streaming subscription',
+    `${liabilities}:Credit Card`,
+    12.99,
+    `${expenses}:Entertainment`,
+  );
+  const firstRent = monthly(
+    'examplerent',
+    today.clone().subtract(24, 'days'),
+    'Maple Court Apartments',
+    `${assets}:Checking`,
+    1200,
+    `${expenses}:Housing:Rent`,
+  );
+  const rentPaid = formatTransaction(
+    materializeTransaction(firstRent, firstRent.nextDate),
+    $,
+  ).trim();
+  const rent = { ...firstRent, nextDate: nextNominalDate(firstRent) };
+
   return `${EXAMPLE_MARKER} Replace it with "Start your own ledger" on the dashboard.
 
 ; Each transaction starts with its date and payee, followed by one line per
@@ -61,6 +124,13 @@ export const exampleLedger = (settings: ISettings, today: Moment): string => {
 ; ${income} or ${expenses}, as set in the settings), followed by more specific
 ; names, separated by colons.
 
+; A line that starts with ~ is a recurring transaction. The dashboard offers to
+; add it when it is due.
+
+${formatRecurringTransaction(subscription, $)}
+
+${formatRecurringTransaction(rent, $)}
+
 ${daysAgo(28)} ${INITIAL_BALANCES_PAYEE}
     ${openingBalancesAccount(settings)}
     ${assets}:Checking    ${$}2450.00
@@ -69,7 +139,8 @@ ${daysAgo(28)} ${INITIAL_BALANCES_PAYEE}
     ${liabilities}:Credit Card    ${$}-180.00
 
 ${tx(25, 'Salary', `${income}:Salary`, '3000.00', `${assets}:Checking`)}
-${tx(24, 'Maple Court Apartments', `${assets}:Checking`, '1200.00', `${expenses}:Housing:Rent`)}
+${rentPaid}
+
 ${tx(20, 'Corner Grocery', `${liabilities}:Credit Card`, '64.20', `${expenses}:Food:Groceries`)}
 ${tx(15, 'City Transit', `${assets}:Checking`, '45.00', `${expenses}:Transport`)}
 ${tx(9, 'Corner Grocery', `${liabilities}:Credit Card`, '38.75', `${expenses}:Food:Groceries`)}

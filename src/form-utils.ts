@@ -39,6 +39,12 @@ export const signedAmount = (dir: Direction, amount: number): number =>
  */
 export const FILL_FORM_EVENT = 'ledger-fill-form';
 
+/**
+ * RESET_FORM_EVENT is the event the tour sends to a form to undo everything
+ * that was entered in it: it is then as when it was opened.
+ */
+export const RESET_FORM_EVENT = 'ledger-reset-form';
+
 export interface FormFill {
   payee: string;
   /** Amounts without a sign; an empty one is filled in by the form. */

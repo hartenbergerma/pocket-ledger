@@ -24,6 +24,7 @@ import {
   openingBalancesFirst,
   otherDirection,
   prefixSuggestions,
+  RESET_FORM_EVENT,
   resolveAccount,
   signedAmount,
   subcategoryHint,
@@ -717,30 +718,33 @@ export const EditTransaction: React.FC<{
     }
   }, []);
 
-  /* ----- The tour's example: filled in on request ----- */
+  /* ----- The tour's example: filled in, or the form reset, on request ----- */
 
   React.useEffect(() => {
     const root = rootRef.current;
     if (!root) {
       return;
     }
+    // Leaves the field being typed in first (a suggestion field commits its
+    // text then), which also closes the on-screen keyboard.
+    const afterLeavingField = (
+      change: (formik: FormikProps<Values>) => void,
+    ): void => {
+      (activeDocument.activeElement as HTMLElement | null)?.blur();
+      window.setTimeout(() => {
+        if (formikRef.current) {
+          change(formikRef.current);
+        }
+      }, 0);
+    };
     const onFill = (e: Event): void => {
       const fill = (e as CustomEvent<FormFill>).detail;
       if (!fill || initialBalances) {
         return;
       }
-      // An empty fill (the tour going back) leaves the lines to autofill
-      // again, as in a new form.
-      accountsTouched.current = fill.lines.some((l) => l.account !== '');
+      accountsTouched.current = true;
       lastAutofill.current = '';
-      // Leave the field being typed in first (a suggestion field commits
-      // its text then), and close the on-screen keyboard.
-      (activeDocument.activeElement as HTMLElement | null)?.blur();
-      window.setTimeout(() => {
-        const formik = formikRef.current;
-        if (!formik) {
-          return;
-        }
+      afterLeavingField((formik) => {
         void formik.setValues({
           ...formik.values,
           payee: fill.payee,
@@ -750,10 +754,31 @@ export const EditTransaction: React.FC<{
             amount: l.amount,
           })),
         });
-      }, 0);
+      });
+    };
+    const onReset = (): void => {
+      afterLeavingField((formik) => {
+        // The lines are left to autofill again, as in a new form.
+        accountsTouched.current = !isNew;
+        lastAutofill.current = '';
+        repeatFollowsDate.current = false;
+        setMemosOpen(false);
+        setMemoShown(
+          new Set(
+            initialLines.filter((l) => l.comment !== '').map((l) => l.id),
+          ),
+        );
+        setScheduleEdits(0);
+        setFlip(null);
+        formik.resetForm();
+      });
     };
     root.addEventListener(FILL_FORM_EVENT, onFill);
-    return () => root.removeEventListener(FILL_FORM_EVENT, onFill);
+    root.addEventListener(RESET_FORM_EVENT, onReset);
+    return () => {
+      root.removeEventListener(FILL_FORM_EVENT, onFill);
+      root.removeEventListener(RESET_FORM_EVENT, onReset);
+    };
   }, []);
 
   /* ----- Layout: roomier when the form itself is wide enough ----- */

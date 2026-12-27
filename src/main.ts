@@ -44,6 +44,14 @@ declare global {
 }
 
 /**
+ * The icons of the plugin's commands and sidebar buttons. Each command has its
+ * own: on phones, Obsidian shows the commands in its navigation bar by icon.
+ */
+const ADD_ICON = 'ledger';
+const DASHBOARD_ICON = 'trending-up';
+const TUTORIAL_ICON = 'graduation-cap';
+
+/**
  * leafIdOf returns the workspace leaf's internal id, used to remember per-leaf
  * state (which leaf is deliberately showing the ledger file as raw Markdown).
  */
@@ -62,6 +70,11 @@ export default class LedgerPlugin extends Plugin {
   // @ts-ignore  - Not initialized in the constructor due to how Obsidian
   // plugins are initialized.
   public tutorial: Tutorial;
+
+  /** The plugin's buttons in Obsidian's sidebar. */
+  // @ts-ignore  - Not initialized in the constructor due to how Obsidian
+  // plugins are initialized.
+  public sidebarButtons: { add: HTMLElement; dashboard: HTMLElement };
 
   // @ts-ignore  - Not initialized in the constructor due to how Obsidian
   // plugins are initialized.
@@ -82,13 +95,19 @@ export default class LedgerPlugin extends Plugin {
     this.addSettingTab(new SettingsTab(this));
     this.tutorial = new Tutorial(this);
 
-    addIcon('ledger', billIcon);
-    this.addRibbonIcon('ledger', ADD_RIBBON_LABEL, () => {
-      void this.openAddForm();
-    });
-    this.addRibbonIcon('trending-up', DASHBOARD_RIBBON_LABEL, () => {
-      void this.openLedgerDashboard();
-    });
+    addIcon(ADD_ICON, billIcon);
+    this.sidebarButtons = {
+      add: this.addRibbonIcon(ADD_ICON, ADD_RIBBON_LABEL, () => {
+        void this.openAddForm();
+      }),
+      dashboard: this.addRibbonIcon(
+        DASHBOARD_ICON,
+        DASHBOARD_RIBBON_LABEL,
+        () => {
+          void this.openLedgerDashboard();
+        },
+      ),
+    };
 
     this.registerObsidianProtocolHandler('ledger', this.handleProtocolAction);
 
@@ -268,7 +287,7 @@ export default class LedgerPlugin extends Plugin {
     this.addCommand({
       id: 'add-transaction',
       name: 'Add transaction',
-      icon: 'ledger',
+      icon: ADD_ICON,
       callback: () => {
         void this.openAddForm();
       },
@@ -277,7 +296,7 @@ export default class LedgerPlugin extends Plugin {
     this.addCommand({
       id: 'open-dashboard',
       name: 'Open dashboard',
-      icon: 'ledger',
+      icon: DASHBOARD_ICON,
       callback: () => {
         void this.openLedgerDashboard();
       },
@@ -287,8 +306,11 @@ export default class LedgerPlugin extends Plugin {
     this.addCommand({
       id: 'reset-tutorial',
       name: 'Start tutorial',
-      icon: 'ledger',
+      icon: TUTORIAL_ICON,
       callback: async () => {
+        // Before the dashboard opens, which would go on with a tour left
+        // halfway.
+        this.tutorial.reset();
         const leaf = await this.openLedgerDashboard();
         this.tutorial.startSoon(leaf);
       },
@@ -313,6 +335,21 @@ export default class LedgerPlugin extends Plugin {
    */
   public readonly markMarkdownOverride = (leaf: WorkspaceLeaf): void => {
     this.markdownOverrides.add(leafIdOf(leaf));
+  };
+
+  /**
+   * showDashboard brings the dashboard back in a leaf that shows the ledger
+   * file as text.
+   */
+  public readonly showDashboard = (leaf: WorkspaceLeaf): void => {
+    // Returning to the dashboard ends this leaf's raw-editing session, so
+    // future opens of the ledger file in it become the dashboard again.
+    this.markdownOverrides.delete(leafIdOf(leaf));
+    void leaf.setViewState({
+      type: LedgerViewType,
+      state: { file: this.settings.ledgerFile },
+      popstate: true,
+    } as ViewState);
   };
 
   /**
@@ -611,13 +648,6 @@ export default class LedgerPlugin extends Plugin {
     if (state?.mode !== 'preview') {
       return;
     }
-    // Returning to the dashboard ends this leaf's raw-editing session, so
-    // future opens of the ledger file in it become the dashboard again.
-    this.markdownOverrides.delete(leafIdOf(leaf));
-    void leaf.setViewState({
-      type: LedgerViewType,
-      state: { file: state.file },
-      popstate: true,
-    } as ViewState);
+    this.showDashboard(leaf);
   };
 }

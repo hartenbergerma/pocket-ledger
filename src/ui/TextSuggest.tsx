@@ -1,5 +1,7 @@
 import {
   defaultIndex,
+  MAX_LIST_HEIGHT,
+  MIN_LIST_WIDTH,
   rankMatches,
   SuggestItem as Item,
   withTypedValue,
@@ -18,12 +20,9 @@ import ReactDOM from 'react-dom';
 // TODO: Consider switching from Fuse to Match-Sorter
 // https://github.com/kentcdodds/match-sorter
 
-// The list shows at most this tall (about seven entries) and scrolls.
-const MAX_LIST_HEIGHT = 240;
 // Below this much room under the field, the list opens above it if there is
 // more room there.
 const MIN_ROOM_BELOW = 120;
-const MIN_LIST_WIDTH = 280;
 // The list keeps clear of the tour's card if it still has this much room.
 const MIN_ROOM_BESIDE_CARD = 90;
 
@@ -136,8 +135,7 @@ export const TextSuggest: React.FC<
       // contains the typed text as well.
       const needle = query.toLocaleLowerCase();
       matches = allItems.filter(
-        (i) =>
-          scores.has(i) || i.value.toLocaleLowerCase().includes(needle),
+        (i) => scores.has(i) || i.value.toLocaleLowerCase().includes(needle),
       );
     }
     // Keep the groups in order; rank within each group.

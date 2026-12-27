@@ -878,6 +878,28 @@ blocking layer takes the clicks outside what the step lets the user use.
   margin-bottom: 0;
 }
 
+/* A button within a card's text, such as one that opens the settings. */
+.ledger-tour .ledger-tour-body .ledger-tour-link {
+  display: inline;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: inherit;
+  text-align: start;
+  text-decoration: underline;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.ledger-tour .ledger-tour-body ul {
+  margin: 0 0 8px;
+  padding-inline-start: 18px;
+}
+
 /* The directions, explained in the slim bar. */
 .ledger-tour .ledger-tour-short .ledger-tour-dir-item {
   align-items: center;
