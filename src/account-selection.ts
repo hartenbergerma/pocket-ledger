@@ -1,5 +1,5 @@
-import { findChildAccounts } from './balance-utils';
 import type { TransactionCache } from './parser';
+import type { Node } from './transaction-utils';
 
 /**
  * AccountSelection is what the dashboard's account list has selected: any
@@ -55,11 +55,21 @@ export const toggleNetWorth = (
     ? { ...selection, netWorth: !selection.netWorth }
     : selection;
 
-/** countSelectedInside counts the selected accounts below an account. */
+/**
+ * countSelectedInside counts the selected accounts below an account, as far as
+ * the list shows them there.
+ */
 export const countSelectedInside = (
   selection: AccountSelection,
-  account: string,
-): number => findChildAccounts(account, selection.accounts).length;
+  node: Node,
+): number =>
+  (node.subRows ?? []).reduce(
+    (count, child) =>
+      count +
+      (selection.accounts.includes(child.id) ? 1 : 0) +
+      countSelectedInside(selection, child),
+    0,
+  );
 
 /**
  * listedAccounts returns the accounts the account list shows: all of them, or

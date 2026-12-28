@@ -1,3 +1,4 @@
+import { makeTypeTree } from '../src/account-list';
 import {
   AccountSelection,
   countSelectedInside,
@@ -62,10 +63,17 @@ describe('account selection', () => {
       netWorth: true,
       accounts: [checking, groceries, 'Expenses:Food', 'Expenses:Foodcourt'],
     };
-    expect(countSelectedInside(selection, 'Expenses')).toBe(3);
+    const [expenses] = makeTypeTree(
+      [groceries, 'Expenses:Food', 'Expenses:Foodcourt'],
+      'expense',
+      { accountType: () => 'expense', aliases: new Map() },
+    );
+    expect(countSelectedInside(selection, expenses)).toBe(3);
     // Neither the account itself nor one that only starts with its name.
-    expect(countSelectedInside(selection, 'Expenses:Food')).toBe(1);
-    expect(countSelectedInside(selection, 'Income')).toBe(0);
+    const food = expenses.subRows?.find(({ id }) => id === 'Expenses:Food');
+    expect(food && countSelectedInside(selection, food)).toBe(1);
+    // A selected account that is not in this tree does not count.
+    expect(countSelectedInside(selection, { id: 'A', account: 'A' })).toBe(0);
   });
 });
 

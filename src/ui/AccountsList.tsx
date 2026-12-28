@@ -1,4 +1,11 @@
 import {
+  LISTED_TYPES,
+  ListedType,
+  makeTypeTree,
+  showsChange,
+  sumAmounts,
+} from '../account-list';
+import {
   AccountSelection,
   countSelectedInside,
   isFiltered,
@@ -8,452 +15,269 @@ import {
   toggleAccount,
   toggleNetWorth,
 } from '../account-selection';
-import { calcNetWorth, getNetWorthAccounts } from '../balance-utils';
-import type { TransactionCache } from '../parser';
 import {
-  dealiasAccount,
-  makeAccountTree,
-  Node,
-  sortAccountTree,
-} from '../transaction-utils';
-import { Platform } from 'obsidian';
+  calcNetWorth,
+  getNetWorthAccounts,
+  makeAccountAmounts,
+} from '../balance-utils';
+import { DateRange, formatAmountDates } from '../date-utils';
+import { roundCents } from '../generic-utils';
+import type { TransactionCache } from '../parser';
+import type { Node } from '../transaction-utils';
+import { formatExactValue } from './chartInteraction';
+import type { Moment } from 'moment';
+import { Platform, setIcon } from 'obsidian';
 import React from 'react';
-import styled, { css } from 'styled-components';
 
-const ListContainer = styled.div<{ mobile: boolean }>`
-  ${(props) =>
-    props.mobile &&
-    css`
-      margin-bottom: var(--size-4-2);
+// The styles are in styles.css (see "Account list").
 
-      /* Larger tap targets so accounts are easier to select on mobile. */
-      .ledger-account-name {
-        padding-top: 10px;
-        padding-bottom: 10px;
-      }
+const TYPE_ICON: Record<ListedType, string> = {
+  asset: 'wallet',
+  liability: 'credit-card',
+  income: 'hand-coins',
+  expense: 'shopping-cart',
+  equity: 'scale',
+};
 
-      /*
-      Make the expand/collapse control a large, visually distinct button so it
-      is easy to tell apart from selecting the account itself.
-      */
-      .ledger-account-expander,
-      .ledger-account-expander-spacer {
-        width: 38px;
-      }
+/** Icon shows one of Obsidian's own icons. */
+const Icon: React.FC<{ name: string }> = ({ name }): JSX.Element => {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  React.useLayoutEffect(() => {
+    if (ref.current) setIcon(ref.current, name);
+  }, [name]);
+  return <span ref={ref} className="ledger-account-icon" aria-hidden="true" />;
+};
 
-      .ledger-account-expander {
-        margin-right: 6px;
-        font-size: 1.4em;
-        border-radius: var(--radius-s);
-        background-color: var(--background-secondary);
-      }
+/** ChevronIcon marks what can be expanded; it is turned while it is. */
+export const ChevronIcon = (): JSX.Element => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m9 18 6-6-6-6" />
+  </svg>
+);
 
-      .ledger-net-worth-icon {
-        width: 38px;
-        margin-right: 6px;
-      }
+/** Amount shows an amount with a real minus, and an amount of 0 dimmed. */
+const Amount: React.FC<{ value: number; currencySymbol: string }> = ({
+  value,
+  currencySymbol,
+}): JSX.Element => {
+  const cents = roundCents(value);
+  const text = formatExactValue(Math.abs(cents), currencySymbol);
+  const classes = [
+    'ledger-account-amount',
+    cents === 0 ? 'is-zero' : '',
+    // Too long for the large type of the net worth in a narrow list.
+    text.length > 10 ? 'is-long' : '',
+  ];
+  return (
+    <span className={classes.filter((c) => c).join(' ')}>
+      {cents < 0 ? '−' : ''}
+      {text}
+    </span>
+  );
+};
 
-      .ledger-net-worth-icon svg {
-        width: 20px;
-        height: 20px;
-      }
+/** Label is a name, with the days its amount counts below it. */
+const Label: React.FC<{ name: string; dates?: string }> = ({
+  name,
+  dates,
+}): JSX.Element => (
+  <span className="ledger-account-label">
+    {name}
+    {dates ? (
+      // Two dates may only be broken after the dash between them.
+      <small>{dates.replace('-', '-\u200b')}</small>
+    ) : null}
+  </span>
+);
 
-      .ledger-account-name .ledger-account-badge {
-        min-width: 20px;
-        font-size: 13px;
-        line-height: 20px;
-      }
-    `}
-`;
-
-/* The net worth can be selected like an account, but is not one: a line sets
-   it apart from the accounts below. */
-const NetWorthRow = styled.div`
-  margin-bottom: 6px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--background-modifier-border);
-`;
-
-/* Fills the place of the expand/collapse control, which net worth has none
-   of. */
-const NetWorthIcon = styled.span`
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  color: var(--text-accent);
-
-  svg {
-    display: block;
-    width: 13px;
-    height: 13px;
-  }
-`;
-
-/* Desktop only: how many entries are selected, and the button to clear them.
-   The line is always there, so the list does not move with the selection. */
-const SelectionLine = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 26px;
-  margin-bottom: 6px;
-  padding: 3px 6px 3px 10px;
-  border-radius: var(--radius-s);
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-
-  &.is-filtered {
-    color: var(--text-normal);
-    background-color: color-mix(
-      in srgb,
-      var(--interactive-accent) 22%,
-      transparent
-    );
-  }
-
-  && button.ledger-selection-clear {
-    height: 24px;
-    margin: 0;
-    padding: 0 6px;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-accent);
-    font-size: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  && button.ledger-selection-clear:hover {
-    color: var(--text-accent-hover);
-  }
-`;
-
-const TreeRow = styled.div`
-  margin-right: 10px;
-  display: flex;
-  align-items: stretch;
-`;
-
-const AccountName = styled.span`
-  flex-grow: 1;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 2px;
-  padding: 1px 6px;
-  border-radius: var(--radius-s);
-  cursor: pointer;
-
-  /*
-  Prevent the account name text from being selected when dragging, which on
-  mobile hijacks the touch gesture and breaks scrolling through the list.
-  */
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-
-  /* Hover only where there is a real pointer: on touch screens :hover
-     sticks to the last tapped element. */
-  @media (hover: hover) {
-    &:hover {
-      background-color: var(--background-modifier-hover);
-    }
-  }
-
-  /*
-  Highlight the selected accounts prominently with the accent color so it is
-  obvious which accounts are shown, on both desktop and mobile.
-  */
-  &.selected {
-    background-color: var(--interactive-accent);
-    color: var(--text-on-accent);
-    font-weight: 600;
-  }
-
-  /*
-  A collapsed category with selected accounts inside: a light tint and the
-  number of them, clearly weaker than the category being selected itself.
-  */
-  &.has-selected-inside:not(.selected) {
-    background-color: color-mix(
-      in srgb,
-      var(--interactive-accent) 22%,
-      transparent
-    );
-  }
-
-  /* The badge sits in the middle of the row, not on the line of the text. */
-  .ledger-account-label {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-
-  .ledger-account-badge {
-    flex-shrink: 0;
-    box-sizing: border-box;
-    min-width: 17px;
-    margin-left: 8px;
-    padding: 0 5px;
-    border-radius: var(--radius-s);
-    background-color: var(--interactive-accent);
-    color: var(--text-on-accent);
-    font-size: 11.5px;
-    font-weight: 600;
-    line-height: 17px;
-    text-align: center;
-  }
-
-  &.selected .ledger-account-badge {
-    background-color: var(--text-on-accent);
-    color: var(--interactive-accent);
-  }
-
-  .ledger-account-balance {
-    flex-shrink: 0;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  &.selected .ledger-account-balance {
-    color: var(--text-on-accent);
-    opacity: 0.85;
-  }
-`;
-
-const Expander = styled.span`
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  cursor: pointer;
-  color: var(--text-muted);
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-
-  /* Hover only where there is a real pointer: on touch screens :hover
-     sticks to the last tapped element. */
-  @media (hover: hover) {
-    &:hover {
-      color: var(--text-normal);
-    }
-  }
-`;
-
-const ExpanderSpacer = styled.span`
-  flex-shrink: 0;
-  width: 15px;
-`;
-
-/**
- * useCurrentBalances aggregates the most recent balance for every account
- * (including the rolled-up balance of its sub-accounts) into a single lookup
- * keyed by the full dealiased account name.
- */
-const useCurrentBalances = (
-  dailyAccountBalanceMap: Map<string, Map<string, number>>,
-): Map<string, number> =>
-  React.useMemo(() => {
-    const aggregated = new Map<string, number>();
-    const dates = [...dailyAccountBalanceMap.keys()];
-    if (dates.length === 0) {
-      return aggregated;
-    }
-
-    const latest = dailyAccountBalanceMap.get(dates[dates.length - 1]);
-    if (!latest) {
-      return aggregated;
-    }
-
-    latest.forEach((balance, account) => {
-      // Add this balance to the account and each of its parents so that parent
-      // accounts display the total of their children.
-      let prefix = '';
-      account.split(':').forEach((segment) => {
-        prefix = prefix ? `${prefix}:${segment}` : segment;
-        aggregated.set(prefix, (aggregated.get(prefix) || 0) + balance);
-      });
-    });
-
-    return aggregated;
-  }, [dailyAccountBalanceMap]);
-
-/**
- * useCurrentNetWorth computes the most recent net worth (the sum of all asset
- * and liability account balances). Returns undefined when there are no asset or
- * liability accounts to total.
- */
-const useCurrentNetWorth = (
-  dailyAccountBalanceMap: Map<string, Map<string, number>>,
-  txCache: TransactionCache,
-): number | undefined =>
-  React.useMemo(() => {
-    const netWorthAccounts = getNetWorthAccounts(txCache);
-    if (netWorthAccounts.size === 0) {
-      return undefined;
-    }
-
-    const dates = [...dailyAccountBalanceMap.keys()];
-    const latest =
-      dates.length > 0
-        ? dailyAccountBalanceMap.get(dates[dates.length - 1])
-        : undefined;
-    if (!latest) {
-      return undefined;
-    }
-
-    return calcNetWorth(latest, netWorthAccounts);
-  }, [dailyAccountBalanceMap, txCache]);
-
-const Tree: React.FC<{
-  data: Node;
+interface TreeProps {
+  node: Node;
   depth: number;
   selection: AccountSelection;
   setSelection: React.Dispatch<React.SetStateAction<AccountSelection>>;
-  balances: Map<string, number>;
+  amounts: Map<string, number>;
   currencySymbol: string;
-}> = (props): JSX.Element => {
-  const [expanded, setExpanded] = React.useState(props.data.expanded || false);
-  const subRows = props.data.subRows;
-  const hasChildren = subRows !== undefined && subRows.length > 0;
+}
 
-  const id = props.data.id;
-  const selected = props.selection.accounts.includes(id);
-  const balance = props.balances.get(id);
+/** Tree shows an account and, while it is expanded, its subaccounts. */
+const Tree: React.FC<TreeProps & { type?: ListedType; dates?: string }> = ({
+  type,
+  dates,
+  ...props
+}): JSX.Element => {
+  const { node, depth, selection, setSelection } = props;
+  // The top level starts expanded on desktop, but everything starts collapsed
+  // on mobile to keep the initially visible list short.
+  const [expanded, setExpanded] = React.useState(
+    depth === 0 && !Platform.isMobile,
+  );
+  const subRows = node.subRows ?? [];
+  const selected = selection.accounts.includes(node.id);
   // Selected accounts hidden by collapsing this one.
-  const selectedInside =
-    hasChildren && !expanded ? countSelectedInside(props.selection, id) : 0;
-  const className = [
-    'ledger-account-name',
-    selected ? 'selected' : '',
-    selectedInside > 0 ? 'has-selected-inside' : '',
-  ]
-    .filter((c) => c)
-    .join(' ');
+  const selectedInside = expanded ? 0 : countSelectedInside(selection, node);
 
   return (
     <>
-      <TreeRow style={{ paddingLeft: `${props.depth}rem` }}>
-        {hasChildren ? (
-          <Expander
-            className="ledger-account-expander"
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? '−' : '+'}
-          </Expander>
-        ) : (
-          <ExpanderSpacer className="ledger-account-expander-spacer" />
-        )}
-        <AccountName
-          className={className}
+      <div
+        className={[
+          'ledger-account-row',
+          depth === 0 ? 'is-type' : '',
+          selected ? 'is-selected' : '',
+        ]
+          .filter((c) => c)
+          .join(' ')}
+        style={
+          depth > 1
+            ? ({ '--ledger-account-depth': depth - 1 } as React.CSSProperties)
+            : undefined
+        }
+      >
+        <button
+          type="button"
+          className="ledger-account-name"
+          aria-pressed={selected}
           // Any combination of accounts may be selected, including across
           // different categories.
-          onClick={() => props.setSelection((s) => toggleAccount(s, id))}
+          onClick={() => setSelection((s) => toggleAccount(s, node.id))}
         >
-          <span className="ledger-account-label">
-            {props.data.account}
-            {selectedInside > 0 ? (
-              <span
-                className="ledger-account-badge"
-                aria-label={`${selectedInside} selected inside`}
-              >
-                {selectedInside}
-              </span>
-            ) : null}
-          </span>
-          {balance !== undefined ? (
-            <span className="ledger-account-balance">
-              {props.currencySymbol}
-              {balance.toFixed(2)}
+          {type ? <Icon name={TYPE_ICON[type]} /> : null}
+          <Label name={node.account} dates={dates} />
+          {selectedInside > 0 ? (
+            <span
+              className="ledger-account-badge"
+              aria-label={`${selectedInside} selected inside`}
+            >
+              {selectedInside}
             </span>
           ) : null}
-        </AccountName>
-      </TreeRow>
-      {hasChildren && expanded && subRows
+          <Amount
+            value={props.amounts.get(node.id) ?? 0}
+            currencySymbol={props.currencySymbol}
+          />
+        </button>
+        {subRows.length > 0 ? (
+          <button
+            type="button"
+            className="ledger-account-expander"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.account}`}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronIcon />
+          </button>
+        ) : null}
+      </div>
+      {expanded
         ? subRows.map((child) => (
-            <Tree
-              data={child}
-              key={child.id}
-              depth={props.depth + 1}
-              selection={props.selection}
-              setSelection={props.setSelection}
-              balances={props.balances}
-              currencySymbol={props.currencySymbol}
-            />
+            <Tree {...props} key={child.id} node={child} depth={depth + 1} />
           ))
         : null}
     </>
   );
 };
 
-/** TrendIcon is the rising line that marks the net worth. */
-const TrendIcon = (): JSX.Element => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.4"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M2 17 L9 10 L13 14 L22 6" />
-    <path d="M16 6 L22 6 L22 12" />
-  </svg>
-);
-
+/**
+ * AccountsList lists the accounts by type, each type on its own card. Only the
+ * assets and liabilities share one with the net worth, which is their sum.
+ */
 export const AccountsList: React.FC<{
   txCache: TransactionCache;
   selection: AccountSelection;
   setSelection: React.Dispatch<React.SetStateAction<AccountSelection>>;
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
+  dateRange: DateRange;
+  startDate: Moment;
+  endDate: Moment;
   currencySymbol: string;
   // Whether equity accounts are listed (see listedAccounts).
   showEquity: boolean;
 }> = (props): JSX.Element => {
-  const data = React.useMemo(() => {
-    const nodes: Node[] = [];
-    listedAccounts(props.txCache, props.selection, props.showEquity).forEach(
-      (account) => {
-        makeAccountTree(nodes, dealiasAccount(account, props.txCache.aliases));
-      },
+  const { txCache, selection, setSelection, currencySymbol } = props;
+
+  const trees = React.useMemo(() => {
+    const accounts = listedAccounts(txCache, selection, props.showEquity);
+    return LISTED_TYPES.map((type) => ({
+      type,
+      nodes: makeTypeTree(accounts, type, txCache),
+    }));
+  }, [txCache, selection, props.showEquity]);
+
+  const { amounts, netWorth } = React.useMemo(() => {
+    const { balances, changes } = makeAccountAmounts(
+      props.dailyAccountBalanceMap,
+      props.startDate,
+      props.endDate,
     );
-    sortAccountTree(nodes);
+    return {
+      amounts: new Map(
+        LISTED_TYPES.map((type) => [
+          type,
+          sumAmounts(showsChange(type) ? changes : balances, type, txCache),
+        ]),
+      ),
+      netWorth: calcNetWorth(balances, getNetWorthAccounts(txCache)),
+    };
+  }, [props.dailyAccountBalanceMap, props.startDate, props.endDate, txCache]);
 
-    // The top level starts expanded on desktop, but everything starts collapsed
-    // on mobile to keep the initially visible list short.
-    if (!Platform.isMobile) {
-      nodes.forEach((node) => (node.expanded = true));
-    }
-    return nodes;
-  }, [props.txCache, props.selection, props.showEquity]);
-
-  const balances = useCurrentBalances(props.dailyAccountBalanceMap);
-  const netWorth = useCurrentNetWorth(
-    props.dailyAccountBalanceMap,
-    props.txCache,
+  const dates = formatAmountDates(
+    props.dateRange,
+    props.startDate,
+    props.endDate,
+    window.moment(),
   );
-  const filtered = isFiltered(props.selection);
+
+  const renderTrees = (listed: ListedType[]): JSX.Element[] =>
+    trees
+      .filter(({ type }) => listed.includes(type))
+      .flatMap(({ type, nodes }) =>
+        nodes.map((node) => (
+          <Tree
+            key={`${type} ${node.id}`}
+            node={node}
+            depth={0}
+            type={type}
+            // The net worth already names the day for its card.
+            dates={
+              showsChange(type)
+                ? dates.change
+                : type === 'equity'
+                  ? dates.balance
+                  : undefined
+            }
+            selection={selection}
+            setSelection={setSelection}
+            amounts={amounts.get(type) ?? new Map<string, number>()}
+            currencySymbol={currencySymbol}
+          />
+        )),
+      );
+
+  const filtered = isFiltered(selection);
 
   return (
-    <ListContainer className="ledger-account-list" mobile={Platform.isMobile}>
-      {/* On mobile the button that opens the list clears the selection. */}
+    <div className="ledger-account-list">
+      {/* Desktop only: how many entries are selected, and the button to clear
+          them. The line is always there, so the list does not move with the
+          selection. On mobile the button that opens the list does this. */}
       {!Platform.isMobile ? (
-        <SelectionLine className={filtered ? 'is-filtered' : ''}>
+        <div
+          className={`ledger-selection-line${filtered ? ' is-filtered' : ''}`}
+        >
           {filtered ? (
             <>
-              <span>{selectionCount(props.selection)} selected</span>
+              <span>{selectionCount(selection)} selected</span>
               <button
                 type="button"
                 className="ledger-selection-clear"
-                onClick={() => props.setSelection(NET_WORTH_ONLY)}
+                onClick={() => setSelection(NET_WORTH_ONLY)}
               >
                 Clear
               </button>
@@ -461,41 +285,35 @@ export const AccountsList: React.FC<{
           ) : (
             <span>Accounts</span>
           )}
-        </SelectionLine>
+        </div>
       ) : null}
-      <NetWorthRow>
-        <TreeRow>
-          <NetWorthIcon className="ledger-net-worth-icon">
-            <TrendIcon />
-          </NetWorthIcon>
-          <AccountName
-            className={`ledger-account-name${
-              props.selection.netWorth ? ' selected' : ''
-            }`}
-            onClick={() => props.setSelection(toggleNetWorth)}
-            title="Assets minus liabilities"
+      <div className="ledger-account-card">
+        <div
+          className={`ledger-account-row is-net-worth${
+            selection.netWorth ? ' is-selected' : ''
+          }`}
+        >
+          <button
+            type="button"
+            className="ledger-account-name"
+            aria-pressed={selection.netWorth}
+            onClick={() => setSelection(toggleNetWorth)}
           >
-            <span>Net Worth</span>
-            {netWorth !== undefined ? (
-              <span className="ledger-account-balance">
-                {props.currencySymbol}
-                {netWorth.toFixed(2)}
-              </span>
-            ) : null}
-          </AccountName>
-        </TreeRow>
-      </NetWorthRow>
-      {data.map((root) => (
-        <Tree
-          data={root}
-          key={root.id}
-          depth={0}
-          selection={props.selection}
-          setSelection={props.setSelection}
-          balances={balances}
-          currencySymbol={props.currencySymbol}
-        />
-      ))}
-    </ListContainer>
+            <Icon name="trending-up" />
+            <Label name="Net Worth" dates={dates.balance} />
+            <Amount value={netWorth} currencySymbol={currencySymbol} />
+          </button>
+        </div>
+        {renderTrees(['asset', 'liability'])}
+      </div>
+      {(['expense', 'income', 'equity'] as const).map((type) => {
+        const rows = renderTrees([type]);
+        return rows.length > 0 ? (
+          <div key={type} className="ledger-account-card">
+            {rows}
+          </div>
+        ) : null;
+      })}
+    </div>
   );
 };

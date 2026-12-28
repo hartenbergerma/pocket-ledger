@@ -93,15 +93,15 @@ export class SettingsTab extends PluginSettingTab {
             desc:
               'Accounts are grouped into a hierarchy by separating the parts ' +
               'with a colon, e.g. "Expenses:Food:Groceries". The prefixes ' +
-              'below tell which accounts are assets, expenses, income, ' +
-              'liabilities and equity. Accounts declared in the ledger file ' +
+              'below tell which accounts are assets, liabilities, ' +
+              'expenses, income and equity. Accounts declared in the ledger file ' +
               'with an account directive and a "type:" tag (e.g. "account ' +
               'Cash  ; type: A") use their declared type instead.',
           },
           this.prefixSetting('asset', 'Assets', 'a'),
+          this.prefixSetting('liability', 'Liabilities', 'l'),
           this.prefixSetting('expense', 'Expenses', 'e'),
           this.prefixSetting('income', 'Income', 'i'),
-          this.prefixSetting('liability', 'Liabilities', 'l'),
           this.prefixSetting('equity', 'Equity', 'q'),
           {
             name: 'Show equity accounts',

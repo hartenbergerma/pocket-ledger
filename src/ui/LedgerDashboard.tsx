@@ -20,7 +20,7 @@ import { ledgerIsEmpty } from '../form-utils';
 import type { TransactionCache } from '../parser';
 import { ISettings } from '../settings';
 import { toggleSearchToken, untypedAccounts } from '../transaction-utils';
-import { AccountsList } from './AccountsList';
+import { AccountsList, ChevronIcon } from './AccountsList';
 import { AccountVisualization } from './AccountVisualization';
 import { IntervalChoice } from './ChartHeading';
 import { ChartSegment } from './chartInteraction';
@@ -47,16 +47,12 @@ import { Platform } from 'obsidian';
 import React from 'react';
 import styled from 'styled-components';
 
-// On desktop the accounts list is a panel of its own beside the page; the
-// main column holds what the mobile dashboard shows.
+// On desktop the accounts list stands beside the page; the main column holds
+// what the mobile dashboard shows.
 const FlexSidebar = styled(FlexShrink)`
-  flex-basis: 20%;
+  flex: 0 0 max(248px, 20%);
   align-self: flex-start;
   margin-right: 16px;
-  padding: 8px 12px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background: var(--background-secondary);
 `;
 
 const MainColumn = styled(FlexMainContent)`
@@ -338,13 +334,10 @@ const useSelectedSegment = (
 const MobileStyles = styled.div`
   padding-bottom: 48px;
 
-  /* One button to look at: the left part opens the list, and while accounts
-     are selected the right part clears them. */
-  .ledger-mobile-account-toggle {
-    display: flex;
-    align-items: stretch;
+  /* The button and the list it opens are one area. While accounts are
+     selected, the right part of the button clears them. */
+  .ledger-mobile-accounts {
     box-sizing: border-box;
-    width: 100%;
     margin: 0 0 var(--size-4-2);
     overflow: hidden;
     border: 1px solid transparent;
@@ -352,8 +345,13 @@ const MobileStyles = styled.div`
     background: var(--interactive-normal);
   }
 
-  .ledger-mobile-account-toggle.is-filtered {
+  .ledger-mobile-accounts.is-filtered {
     border-color: var(--interactive-accent);
+  }
+
+  .ledger-mobile-account-toggle {
+    display: flex;
+    align-items: stretch;
   }
 
   /* The doubled selector outranks Obsidian's own mobile button styles. */
@@ -370,47 +368,47 @@ const MobileStyles = styled.div`
 
   && .ledger-mobile-account-toggle button.ledger-mobile-account-open {
     flex: 1 1 0;
+    justify-content: flex-start;
+    gap: 8px;
     min-width: 0;
-    padding: 0 12px;
+    padding: 0 14px;
   }
 
-  /* Keeps the label in the middle of the whole button beside the ×. */
-  && .is-filtered button.ledger-mobile-account-open {
-    padding: 0 0 0 48px;
+  .ledger-mobile-account-open svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--text-muted);
+  }
+
+  .ledger-mobile-account-open[aria-expanded='true'] svg {
+    transform: rotate(90deg);
   }
 
   && .ledger-mobile-account-toggle button.ledger-mobile-account-clear {
-    display: flex;
-    flex: 0 0 48px;
-    align-items: center;
-    justify-content: center;
-    width: 48px;
-    padding: 0;
+    flex: none;
+    padding: 0 16px;
     border-left: 1px solid
       color-mix(in srgb, var(--text-muted) 40%, transparent);
+    color: var(--text-accent);
+    font-weight: var(--font-semibold);
   }
 
-  .ledger-mobile-account-clear svg {
-    display: block;
-    flex-shrink: 0;
-    width: 20px;
-    height: 20px;
+  .ledger-mobile-accounts .ledger-account-list {
+    padding: 0 6px 6px;
+  }
+
+  /* Inside of the area, the cards are its parts. */
+  .ledger-mobile-accounts .ledger-account-card {
+    margin-bottom: 6px;
+    border-radius: var(--radius-s);
+    background: var(--background-primary);
+  }
+
+  .ledger-mobile-accounts .ledger-account-card:last-child {
+    margin-bottom: 0;
   }
 `;
-
-/** ClearIcon is the × of the button that clears the account filter. */
-const ClearIcon = (): JSX.Element => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    aria-hidden="true"
-  >
-    <path d="M6 6 L18 18 M18 6 L6 18" />
-  </svg>
-);
 
 const MobileDashboard: React.FC<{
   settings: ISettings;
@@ -458,42 +456,47 @@ const MobileDashboard: React.FC<{
       />
 
       <div
-        className={`ledger-mobile-account-toggle${
+        className={`ledger-mobile-accounts${
           isFiltered(selection) ? ' is-filtered' : ''
         }`}
       >
-        <button
-          type="button"
-          className="ledger-mobile-account-open"
-          aria-expanded={accountsExpanded}
-          onClick={() => setAccountsExpanded(!accountsExpanded)}
-        >
-          {accountsExpanded ? '▾' : '▸'} Filter by account
-          {isFiltered(selection)
-            ? ` (${selectionCount(selection)} selected)`
-            : ''}
-        </button>
-        {isFiltered(selection) ? (
+        <div className="ledger-mobile-account-toggle">
           <button
             type="button"
-            className="ledger-mobile-account-clear"
-            aria-label="Clear account filter"
-            onClick={() => setSelection(NET_WORTH_ONLY)}
+            className="ledger-mobile-account-open"
+            aria-expanded={accountsExpanded}
+            onClick={() => setAccountsExpanded(!accountsExpanded)}
           >
-            <ClearIcon />
+            <ChevronIcon />
+            Accounts
+            {isFiltered(selection)
+              ? ` (${selectionCount(selection)} selected)`
+              : ''}
           </button>
+          {isFiltered(selection) ? (
+            <button
+              type="button"
+              className="ledger-mobile-account-clear"
+              onClick={() => setSelection(NET_WORTH_ONLY)}
+            >
+              Clear
+            </button>
+          ) : null}
+        </div>
+        {accountsExpanded ? (
+          <AccountsList
+            txCache={props.txCache}
+            selection={selection}
+            setSelection={setSelection}
+            dailyAccountBalanceMap={dailyAccountBalanceMap}
+            dateRange={dateRange}
+            startDate={startDate}
+            endDate={endDate}
+            currencySymbol={props.settings.currencySymbol}
+            showEquity={props.settings.showEquityAccounts}
+          />
         ) : null}
       </div>
-      {accountsExpanded ? (
-        <AccountsList
-          txCache={props.txCache}
-          selection={selection}
-          setSelection={setSelection}
-          dailyAccountBalanceMap={dailyAccountBalanceMap}
-          currencySymbol={props.settings.currencySymbol}
-          showEquity={props.settings.showEquityAccounts}
-        />
-      ) : null}
 
       {props.txCache.parsingErrors.length > 0 ? (
         <ParseErrors txCache={props.txCache} />
@@ -615,6 +618,9 @@ const DesktopDashboard: React.FC<{
             selection={selection}
             setSelection={setSelection}
             dailyAccountBalanceMap={dailyAccountBalanceMap}
+            dateRange={dateRange}
+            startDate={startDate}
+            endDate={endDate}
             currencySymbol={props.settings.currencySymbol}
             showEquity={props.settings.showEquityAccounts}
           />

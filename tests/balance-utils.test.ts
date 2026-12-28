@@ -4,6 +4,7 @@ import {
   DailyAccountBalanceChangeMap,
   findChildAccounts,
   linesValueRange,
+  makeAccountAmounts,
   makeBalanceData,
   makeDailyAccountBalanceChangeMap,
   makeDailyBalanceMap,
@@ -740,5 +741,60 @@ describe('findChildAccounts', () => {
     ];
     const results = findChildAccounts('Expenses:Fo', accounts);
     expect(results).toEqual([]);
+  });
+});
+
+describe('makeAccountAmounts()', () => {
+  const day = (date: string): moment.Moment => moment(date);
+  // From December 1st to 28th, "today".
+  const daily = makeDailyBalanceMap(
+    ['Assets:Checking', 'Expenses:Food'],
+    new Map([
+      ['2026-12-01', new Map([['Assets:Checking', 100]])],
+      [
+        '2026-12-10',
+        new Map([
+          ['Assets:Checking', -10.1],
+          ['Expenses:Food', 10.1],
+        ]),
+      ],
+      [
+        '2026-12-20',
+        new Map([
+          ['Assets:Checking', -20.2],
+          ['Expenses:Food', 20.2],
+        ]),
+      ],
+      ['2027-01-05', new Map([['Expenses:Food', 500]])],
+    ]),
+    day('2026-12-01'),
+    day('2026-12-28'),
+  );
+  const amounts = (start: string, end: string): (number | undefined)[] => {
+    const { balances, changes } = makeAccountAmounts(
+      daily,
+      day(start),
+      day(end),
+    );
+    return [balances.get('Assets:Checking'), changes.get('Expenses:Food')];
+  };
+
+  test('the balance at the end and the change over the time frame', () => {
+    expect(amounts('2026-12-15', '2026-12-28')).toEqual([69.7, 20.2]);
+    expect(amounts('2026-12-10', '2026-12-10')).toEqual([89.9, 10.1]);
+  });
+
+  test('the change since the first transaction', () => {
+    expect(amounts('2026-12-01', '2026-12-28')[1]).toBeCloseTo(30.3, 5);
+    expect(amounts('2026-01-01', '2026-12-10')).toEqual([89.9, 10.1]);
+  });
+
+  test('stops today when the time frame reaches into the future', () => {
+    expect(amounts('2026-12-15', '2027-01-31')).toEqual([69.7, 20.2]);
+    expect(amounts('2027-01-01', '2027-01-31')).toEqual([69.7, undefined]);
+  });
+
+  test('nothing before the first transaction', () => {
+    expect(amounts('2026-01-01', '2026-01-31')).toEqual([undefined, undefined]);
   });
 });

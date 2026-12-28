@@ -524,13 +524,15 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
           : inView('.ledger-account-list'),
       body: env.mobile ? (
         <p>
-          Tap here to see your accounts and their balances. Pick an account to
-          see its chart and its transactions.
+          Tap <b>Accounts</b> to see your net worth and your accounts. Select
+          one or more accounts to see their chart and their transactions.{' '}
+          <b>Clear</b> returns to the net worth.
         </p>
       ) : (
         <p>
-          Your accounts and their balances. Click an account to see its chart
-          and its transactions, or select several to compare them.
+          Your net worth and your accounts. Click an account to see its chart
+          and its transactions, or select several to compare them. <b>Clear</b>{' '}
+          returns to the net worth.
         </p>
       ),
     },
@@ -539,7 +541,12 @@ export const tutorialSteps = (env: TutorialEnv): TourStep[] => {
       title: 'Time frame',
       applies: env.isDashboard,
       targets: () => inView('.ledger-daterange-selectors'),
-      body: <p>Choose the time frame for the chart and the lists below it.</p>,
+      body: (
+        <p>
+          Choose the time frame for the chart, the lists below it, and the
+          income and expenses in the account list.
+        </p>
+      ),
     },
     {
       id: 'chart',

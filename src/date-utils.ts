@@ -135,6 +135,27 @@ export const formatDateRangeLabel = (
 };
 
 /**
+ * formatAmountDates names the days the amounts of the account list count: the
+ * day of the balances, and the days of the income and expenses. As nothing
+ * after today is counted, a time frame that reaches into the future ends today.
+ */
+export const formatAmountDates = (
+  range: DateRange,
+  start: Moment,
+  end: Moment,
+  today: Moment,
+): { balance: string; change: string } => {
+  const last = end.isBefore(today, 'day') ? end : today;
+  return {
+    balance: last === today ? 'Today' : formatDayRange(last, last),
+    change:
+      range === 'custom'
+        ? formatDayRange(start, start.isAfter(today, 'day') ? end : last)
+        : (dateRangeOptions.find(({ id }) => id === range)?.label ?? ''),
+  };
+};
+
+/**
  * An IntervalPeriod is one calendar-aligned slice of a date range: a single
  * day, an ISO week (Monday–Sunday) or a calendar month, quarter or year,
  * clipped to the range at both ends.

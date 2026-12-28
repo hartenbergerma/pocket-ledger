@@ -50,6 +50,237 @@ a row of their own and "Custom" opens downwards, as on mobile.
 }
 
 /*
+Account list (src/ui/AccountsList.tsx)
+
+One card per account type; the net worth shares one with the assets and
+liabilities it is made of. The rows are buttons, so the doubled class outranks
+Obsidian's own button styles.
+*/
+
+.ledger-account-list {
+  --ledger-account-inset: 10px;
+  --ledger-account-expander: 24px;
+  --ledger-account-icon: 17px;
+  container-type: inline-size;
+  font-size: var(--font-ui-medium);
+}
+
+.is-mobile .ledger-account-list {
+  --ledger-account-inset: 14px;
+  --ledger-account-expander: 44px;
+  --ledger-account-icon: 21px;
+}
+
+.ledger-account-list.ledger-account-list button {
+  height: auto;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+  /* Dragging must scroll the list on touch screens, not select its text. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ledger-account-list.ledger-account-list button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.ledger-selection-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin-bottom: var(--size-4-2);
+  padding: 0 var(--ledger-account-inset);
+  border-radius: var(--radius-m);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.ledger-selection-line.is-filtered {
+  background: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+  color: var(--text-normal);
+}
+
+.ledger-account-list.ledger-account-list button.ledger-selection-clear {
+  height: 100%;
+  padding: 0;
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
+}
+
+.ledger-account-card {
+  margin-bottom: var(--size-4-2);
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.ledger-account-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.ledger-account-row + .ledger-account-row {
+  border-top: 1px solid
+    color-mix(in srgb, var(--background-modifier-border) 60%, transparent);
+}
+
+.ledger-account-row + .ledger-account-row.is-type {
+  border-top-color: var(--background-modifier-border);
+}
+
+.ledger-account-row.is-net-worth {
+  background: var(--background-modifier-hover);
+}
+
+.ledger-account-row.is-selected {
+  background: color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+
+/* Hover only where there is a real pointer: on touch screens :hover sticks to
+   the last tapped element. */
+@media (hover: hover) {
+  .ledger-account-row:not(.is-selected):hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .ledger-account-expander:hover svg {
+    color: var(--text-normal);
+  }
+}
+
+.ledger-account-list.ledger-account-list button.ledger-account-name {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 0 3px
+    calc(var(--ledger-account-inset) + 14px * var(--ledger-account-depth, 0));
+  line-height: var(--line-height-tight);
+  text-align: start;
+  white-space: normal;
+}
+
+.is-mobile .ledger-account-list.ledger-account-list button.ledger-account-name {
+  min-height: 44px;
+  padding-block: 5px;
+}
+
+/* Keeps the amounts in one column where there is nothing to expand. */
+.ledger-account-list.ledger-account-list button.ledger-account-name:last-child {
+  margin-inline-end: var(--ledger-account-expander);
+}
+
+.ledger-account-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.ledger-account-label small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
+
+.ledger-account-row.is-type .ledger-account-label,
+.ledger-account-row.is-type .ledger-account-amount,
+.ledger-account-row.is-net-worth .ledger-account-label,
+.ledger-account-row.is-net-worth .ledger-account-amount,
+.ledger-account-row.is-selected .ledger-account-label {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.ledger-account-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.ledger-account-icon svg {
+  width: var(--ledger-account-icon);
+  height: var(--ledger-account-icon);
+}
+
+.ledger-account-badge {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-s);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  line-height: 17px;
+  text-align: center;
+}
+
+.ledger-account-amount {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-account-row.is-selected .ledger-account-amount {
+  color: var(--text-normal);
+}
+
+.ledger-account-row .ledger-account-amount.is-zero {
+  color: var(--text-faint);
+  font-weight: var(--font-normal);
+}
+
+.ledger-account-row.is-net-worth .ledger-account-amount {
+  font-size: 1.15em;
+}
+
+@container (max-width: 280px) {
+  .ledger-account-row.is-net-worth .ledger-account-amount.is-long {
+    font-size: 0.93em;
+  }
+}
+
+.ledger-account-list.ledger-account-list button.ledger-account-expander {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ledger-account-expander);
+  padding: 0;
+}
+
+.ledger-account-expander svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+}
+
+.is-mobile .ledger-account-expander svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ledger-account-expander[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+/*
 Transaction form (src/ui/EditTransaction.tsx)
 
 One page: [date] [payee] / lines box / total / chips / buttons. The form gets

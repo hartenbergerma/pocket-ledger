@@ -54,6 +54,36 @@ const getEndBalances = (
 };
 
 /**
+ * makeAccountAmounts returns what the account list shows for a time frame: the
+ * balance of every account at its end, and the change over it (inclusive of
+ * both days). Like the charts, it stops at the last recorded day, today, when
+ * the time frame reaches into the future. Accounts that are missing from the
+ * result have an amount of 0.
+ */
+export const makeAccountAmounts = (
+  dailyAccountBalanceMap: Map<string, Map<string, number>>,
+  startDate: Moment,
+  endDate: Moment,
+): { balances: Map<string, number>; changes: Map<string, number> } => {
+  const start = startDate.format('YYYY-MM-DD');
+  const end = endDate.format('YYYY-MM-DD');
+  const lastDay = [...dailyAccountBalanceMap.keys()].pop() ?? '';
+  const balances =
+    dailyAccountBalanceMap.get(end > lastDay ? lastDay : end) ??
+    new Map<string, number>();
+  const changes = new Map<string, number>();
+  if (start <= lastDay) {
+    const before = dailyAccountBalanceMap.get(
+      startDate.clone().subtract(1, 'day').format('YYYY-MM-DD'),
+    );
+    balances.forEach((balance, account) =>
+      changes.set(account, roundCents(balance - (before?.get(account) ?? 0))),
+    );
+  }
+  return { balances, changes };
+};
+
+/**
  * makeNetWorthData creates one data point per period, representing the sum of
  * the balances of the provided accounts (normally all asset and liability
  * accounts) at the end of the period.
