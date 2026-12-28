@@ -141,3 +141,16 @@ export const renameLinks = (
   });
   return { contents: updated, count };
 };
+
+/**
+ * countLinks returns every link (`[[path]]`) in a ledger file's contents, with
+ * how often it occurs.
+ */
+export const countLinks = (contents: string): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const [, inner] of contents.matchAll(/\[\[([^\]]+)\]\]/g)) {
+    const link = inner.trim();
+    counts.set(link, (counts.get(link) ?? 0) + 1);
+  }
+  return counts;
+};
