@@ -1569,12 +1569,20 @@ export const EditTransaction: React.FC<{
                 initialBalances ? ' is-initial-balances' : ''
               }`}
               onKeyDown={(e) => {
-                // Ctrl/Cmd+Enter saves from any field. Blurring first commits
-                // what is typed into a suggest field; the save then waits for
-                // that to reach the form's values.
+                // Ctrl/Cmd+Enter saves from any field. Leaving the field first
+                // commits what is typed into a suggest field; the save then
+                // waits for that to reach the form's values. The focus goes to
+                // the card, if there is one, so that its keys still work when
+                // the form stays open with an error.
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
+                  if (e.repeat || formik.isSubmitting) {
+                    return;
+                  }
                   (activeDocument.activeElement as HTMLElement | null)?.blur();
+                  e.currentTarget
+                    .closest<HTMLElement>('.ledger-card-form')
+                    ?.focus({ preventScroll: true });
                   window.setTimeout(() => {
                     void formik.submitForm();
                   }, 0);

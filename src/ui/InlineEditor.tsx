@@ -232,6 +232,20 @@ export const InlineForm: React.FC<{
           e.preventDefault();
           props.editor.request(null);
         }
+        // Ctrl/Cmd+Enter while the card itself has the focus. In a field, the
+        // form handles it (EditTransaction). The button is disabled while the
+        // form is being saved, so nothing is saved twice.
+        if (
+          e.key === 'Enter' &&
+          (e.ctrlKey || e.metaKey) &&
+          !e.repeat &&
+          e.target === e.currentTarget
+        ) {
+          e.preventDefault();
+          e.currentTarget
+            .querySelector<HTMLButtonElement>('button[type="submit"]')
+            ?.click();
+        }
       }}
     >
       <EditTransaction

@@ -4,7 +4,7 @@ import { TransactionCache } from './parser';
 import { LeaveGuard } from './ui/InlineEditor';
 import { LedgerDashboard } from './ui/LedgerDashboard';
 import { RAW_VIEW_ACTION_LABEL } from './ui/tutorialSteps';
-import { TextFileView, TFile, ViewState, WorkspaceLeaf } from 'obsidian';
+import { Scope, TextFileView, TFile, ViewState, WorkspaceLeaf } from 'obsidian';
 import React from 'react';
 import ReactDOM from 'react-dom';
 
@@ -29,6 +29,13 @@ export class LedgerView extends TextFileView {
     this.currentFilePath = null;
     this.updateInterface = null;
     this.contentEl.addClass('ledger-corners');
+
+    // Ctrl/Cmd+Enter is also Obsidian's hotkey for opening the link under the
+    // cursor, which takes the key before the transaction form sees it. A
+    // handler of the view goes first; as it does not return false, the key is
+    // passed on to the form, which saves.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register(['Mod'], 'Enter', () => undefined);
 
     this.textButton = this.addAction(
       'pencil',
