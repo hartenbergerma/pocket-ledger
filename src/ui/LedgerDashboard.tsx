@@ -34,12 +34,7 @@ import {
 import { NetWorthVisualization } from './NetWorthVisualization';
 import { ParseErrors } from './ParseErrors';
 import { RecurringList } from './RecurringList';
-import {
-  FlexContainer,
-  FlexMainContent,
-  FlexShrink,
-  SectionHeading,
-} from './SharedStyles';
+import { SectionHeading } from './SharedStyles';
 import { TransactionList } from './TransactionList';
 import { TransactionToolbar } from './TransactionToolbar';
 import type { Moment } from 'moment';
@@ -48,15 +43,19 @@ import React from 'react';
 import styled from 'styled-components';
 
 // On desktop the accounts list stands beside the page; the main column holds
-// what the mobile dashboard shows.
-const FlexSidebar = styled(FlexShrink)`
-  flex: 0 0 max(248px, 20%);
-  align-self: flex-start;
-  margin-right: 16px;
-`;
-
-const MainColumn = styled(FlexMainContent)`
-  min-width: 0;
+// what the mobile dashboard shows. The list is as wide as its longest row and
+// never wider, so that the amounts stay close to the names. It only gives way
+// (names wrap) when the main column would get less than 400px, down to 248px.
+// A single very long name wraps at 480px instead of widening the list further.
+const Columns = styled.div`
+  display: grid;
+  grid-template-columns:
+    fit-content(clamp(248px, 100% - 416px, 480px))
+    minmax(0, 1fr);
+  column-gap: 16px;
+  align-items: start;
+  /* Queried in styles.css (see "Account list"). */
+  container: ledger-dashboard / inline-size;
 `;
 
 /**
@@ -611,8 +610,8 @@ const DesktopDashboard: React.FC<{
   // buttons right above the chart.
   return (
     <>
-      <FlexContainer>
-        <FlexSidebar>
+      <Columns>
+        <div>
           <AccountsList
             txCache={props.txCache}
             selection={selection}
@@ -624,8 +623,8 @@ const DesktopDashboard: React.FC<{
             currencySymbol={props.settings.currencySymbol}
             showEquity={props.settings.showEquityAccounts}
           />
-        </FlexSidebar>
-        <MainColumn>
+        </div>
+        <div>
           <DateRangeSelector
             range={dateRange}
             setRange={setDateRange}
@@ -700,8 +699,8 @@ const DesktopDashboard: React.FC<{
             updater={props.updater}
             settings={props.settings}
           />
-        </MainColumn>
-      </FlexContainer>
+        </div>
+      </Columns>
     </>
   );
 };

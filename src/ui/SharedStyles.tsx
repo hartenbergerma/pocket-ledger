@@ -1,19 +1,7 @@
 import styled from 'styled-components';
 
-export const FlexContainer = styled.div`
-  display: flex;
-`;
-export const FlexShrink = styled.div`
-  flex-grow: 0;
-  flex-shrink: 1;
-`;
 export const FlexFloatRight = styled.div`
   margin-left: auto;
-  flex-shrink: 1;
-`;
-export const FlexMainContent = styled.div`
-  flex-basis: auto;
-  flex-grow: 1;
   flex-shrink: 1;
 `;
 

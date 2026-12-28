@@ -61,7 +61,6 @@ Obsidian's own button styles.
   --ledger-account-inset: 10px;
   --ledger-account-expander: 24px;
   --ledger-account-icon: 17px;
-  container-type: inline-size;
   font-size: var(--font-ui-medium);
 }
 
@@ -69,6 +68,9 @@ Obsidian's own button styles.
   --ledger-account-inset: 14px;
   --ledger-account-expander: 44px;
   --ledger-account-icon: 21px;
+  /* Not on desktop: a container has no width of its own, but there the list
+     is as wide as its content. */
+  container: ledger-accounts / inline-size;
 }
 
 .ledger-account-list.ledger-account-list button {
@@ -232,6 +234,8 @@ Obsidian's own button styles.
 .ledger-account-amount {
   flex: none;
   margin-inline-start: auto;
+  /* Together with the gap of the row, clear of a name that fills it. */
+  padding-inline-start: var(--size-4-2);
   color: var(--text-muted);
   font-size: 0.93em;
   font-variant-numeric: tabular-nums;
@@ -250,7 +254,15 @@ Obsidian's own button styles.
   font-size: 1.15em;
 }
 
-@container (max-width: 280px) {
+@container ledger-accounts (max-width: 280px) {
+  .ledger-account-row.is-net-worth .ledger-account-amount.is-long {
+    font-size: 0.93em;
+  }
+}
+
+/* The same on desktop, where the list gives way to the main column (see
+   Columns in src/ui/LedgerDashboard.tsx). */
+@container ledger-dashboard (max-width: 700px) {
   .ledger-account-row.is-net-worth .ledger-account-amount.is-long {
     font-size: 0.93em;
   }
@@ -932,6 +944,13 @@ Add window, in a dashboard card and in a narrow sidebar.
   border-top: 1px solid var(--background-modifier-border);
 }
 
+/* Room for the "x" that Obsidian's iPhone app draws over the page, above the
+   right end of the keyboard (see keyboardButtonShown in src/ui/viewport.ts).
+   Obsidian sets --native-button-size to the size of its buttons. */
+.ledger-form .ledger-form-actions.is-beside-keyboard-button {
+  padding-right: calc(var(--native-button-size, 44px) + var(--size-4-3));
+}
+
 .ledger-form .ledger-form-actions button {
   margin: 0;
 }
@@ -944,13 +963,6 @@ Add window, in a dashboard card and in a narrow sidebar.
   border: none;
   background: transparent;
   box-shadow: none;
-/* Room for the "x" that Obsidian's iPhone app draws over the page, above the
-   right end of the keyboard (see keyboardButtonShown in src/ui/viewport.ts).
-   Obsidian sets --native-button-size to the size of its buttons. */
-.ledger-form .ledger-form-actions.is-beside-keyboard-button {
-  padding-right: calc(var(--native-button-size, 44px) + var(--size-4-3));
-}
-
   color: var(--text-error);
 }
 
