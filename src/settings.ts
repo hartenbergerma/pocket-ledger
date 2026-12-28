@@ -4,7 +4,7 @@ const defaultSettings: ISettings = {
   tutorialIndex: 0,
 
   currencySymbol: '$',
-  ledgerFile: 'transactions.ledger',
+  ledgerFile: 'ledger.md',
 
   assetAccountsPrefix: 'Assets',
   expenseAccountsPrefix: 'Expenses',

@@ -67,7 +67,7 @@ export class SettingsTab extends PluginSettingTab {
         control: {
           type: 'text',
           key: 'ledgerFile',
-          placeholder: 'transactions.ledger',
+          placeholder: 'ledger.md',
           // Any extension is allowed; only require a non-empty path.
           validate: (value) =>
             value.trim() === '' ? 'Enter the path of your ledger file.' : '',

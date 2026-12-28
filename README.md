@@ -63,7 +63,7 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 1. Install Pocket Ledger from **Settings → Community plugins**, or copy `main.js`, `manifest.json` and `styles.css` from the
    [latest release](https://github.com/hartenbergerma/pocket-ledger/releases)
    into `.obsidian/plugins/pocket-ledger/` in your vault.
-2. In the plugin settings, set your currency symbol and the filename you want for your ledger file (default: `transactions.ledger`). If the file already exists make sure that is either a valid ledger file or completely empty.
+2. In the plugin settings, set your currency symbol and the filename you want for your ledger file (default: `ledger.md`). If the file already exists make sure that is either a valid ledger file or completely empty.
 3. Open your ledger file. If the file doesn't exist yet, use the [`open ledger`](#commands) command, which will create it for you.
 4. The first time you open your ledger dashborad, a tour shows you around and explain all important features.
 
