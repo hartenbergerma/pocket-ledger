@@ -12,23 +12,16 @@ import {
   stackedAccountNames,
   stackedValueRange,
   ValueRange,
-  visibleChartBuckets,
   zoomValueRange,
 } from '../balance-utils';
-import {
-  Interval,
-  IntervalPeriod,
-  makeAxisTicks,
-  makeBucketNames,
-  makeChartLabelFormatter,
-  makeIntervalPeriods,
-} from '../date-utils';
+import { Interval, IntervalPeriod, makeIntervalPeriods } from '../date-utils';
 import type { TransactionCache } from '../parser';
 import { shortenAccountName } from '../transaction-utils';
+import { drawCalendarAxis } from './calendarAxis';
 import {
-  addHitTarget,
   addPeriodTargets,
   alignYAxisLabel,
+  CALENDAR_AXIS_HEIGHT,
   ChartCreatedEvent,
   ChartRect,
   ChartSegment,
@@ -37,18 +30,18 @@ import {
   formatExactValue,
   getAxisRange,
   labelsFit,
-  makeChartSegment,
+  makePeriodPoints,
   makePeriodSegment,
-  makeStartingBalanceSegment,
   NET_WORTH_CLASS,
+  periodAxis,
   periodCenter,
-  splitXAxisLabel,
+  pointSize,
   spreadLabels,
   useStableListener,
   useYAxisOffset,
   widestAxisLabels,
 } from './chartInteraction';
-import Chartist, {
+import type {
   IBarChartOptions,
   IChartistSvg,
   ILineChartOptions,
@@ -58,8 +51,6 @@ import { Platform } from 'obsidian';
 import React from 'react';
 import ChartistGraph from 'react-chartist';
 import styled from 'styled-components';
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 type ChartMode = 'balance' | 'pnl';
 
@@ -155,7 +146,7 @@ const Legend = styled.ul`
   }
 `;
 
-const Chart = styled.div<{ $mobile: boolean; $selected: boolean }>`
+const Chart = styled.div<{ $selected: boolean }>`
   /* With a selection, a click anywhere on the chart clears it. */
   ${({ $selected }) => ($selected ? 'cursor: pointer;' : '')}
 
@@ -163,7 +154,7 @@ const Chart = styled.div<{ $mobile: boolean; $selected: boolean }>`
     color: var(--text-muted);
   }
 
-  /* Allow two-line x-axis labels to extend below the SVG boundary. */
+  /* The x-axis may reach a little below the SVG boundary. */
   svg {
     overflow: visible;
   }
@@ -191,10 +182,6 @@ const Chart = styled.div<{ $mobile: boolean; $selected: boolean }>`
   .ct-point {
     cursor: pointer;
   }
-
-  /* There is plenty of horizontal room on desktop, so draw the bars wider
-  (the default is 10px) to make them easier to read and click. */
-  ${({ $mobile }) => ($mobile ? '' : '.ct-bar { stroke-width: 20px; }')}
 
   .ct-point-selected {
     stroke: var(--interactive-accent);
@@ -255,9 +242,8 @@ export const AccountVisualization: React.FC<{
       props.selection.netWorth ? getNetWorthAccounts(props.txCache) : null,
     [props.txCache, props.selection.netWorth],
   );
-  // Each bar covers exactly one calendar-aligned period (clipped to the date
-  // range at both ends) and is labeled with the period it covers, so e.g. the
-  // bar with September's profit and loss sits centered on the September tick.
+  // Both charts have one bar or point per calendar-aligned period (clipped to
+  // the date range at both ends), right above the label of that period.
   const periods = makeIntervalPeriods(
     props.interval,
     props.startDate,
@@ -273,11 +259,6 @@ export const AccountVisualization: React.FC<{
   // so the other accounts look the same in both charts.
   const legend =
     mode === 'pnl' ? stackedAccountNames(accounts, deltas) : accounts;
-  const dateBuckets = makeBucketNames(
-    props.interval,
-    props.startDate,
-    props.endDate,
-  );
 
   const visualization =
     mode === 'balance' ? (
@@ -286,9 +267,7 @@ export const AccountVisualization: React.FC<{
         allAccounts={props.txCache.accounts}
         accounts={accounts}
         netWorthAccounts={netWorthAccounts}
-        dateBuckets={dateBuckets}
-        startDate={props.startDate}
-        endDate={props.endDate}
+        periods={periods}
         interval={props.interval}
         currencySymbol={props.currencySymbol}
         selectedSegment={props.selectedSegment}
@@ -341,7 +320,6 @@ export const AccountVisualization: React.FC<{
       </ChartSwitch>
 
       <Chart
-        $mobile={Platform.isMobile}
         $selected={props.selectedSegment !== null}
         onClick={(e) => {
           // Points and bars handle their own clicks (see onSelect); a click
@@ -378,34 +356,17 @@ const BalanceVisualization: React.FC<{
   accounts: string[];
   // The accounts that make up the net worth, or null while it is not shown.
   netWorthAccounts: Set<string> | null;
-  dateBuckets: string[];
-  startDate: Moment;
-  endDate: Moment;
+  periods: IntervalPeriod[];
   interval: Interval;
   currencySymbol: string;
   selectedSegment: ChartSegment | null;
   setSelectedSegment: (segment: ChartSegment | null) => void;
 }> = (props): JSX.Element => {
-  // Only plot buckets which fall on or after the first recorded transaction,
-  // starting at the first transaction itself when the range begins earlier.
-  // All accounts share these buckets, so the visible set is the same for
-  // every series.
-  const visibleBuckets = visibleChartBuckets(
-    props.dailyAccountBalanceMap,
-    props.dateBuckets,
-  );
-  const xs = visibleBuckets.map((bucket) => window.moment(bucket).valueOf());
-  const ticks = makeAxisTicks(
-    props.interval,
-    props.startDate,
-    props.endDate,
-    props.dateBuckets,
-  );
-
+  const { periods } = props;
   const balances = props.accounts.map((account) =>
     makeBalanceData(
       props.dailyAccountBalanceMap,
-      visibleBuckets,
+      periods,
       account,
       props.allAccounts,
     ),
@@ -416,32 +377,20 @@ const BalanceVisualization: React.FC<{
     balances.unshift(
       makeNetWorthData(
         props.dailyAccountBalanceMap,
-        visibleBuckets,
+        periods,
         props.netWorthAccounts,
       ),
     );
   }
 
   const data = {
-    // Position each point at its true date on a numeric time axis so the axis
-    // ticks (placed at calendar boundaries) are decoupled from the points.
     series: balances.map((points, series) => ({
       className: classNames[series],
-      data: points.map((d, i) => ({ x: xs[i], y: d.y })),
+      data: makePeriodPoints(points),
     })),
   };
 
-  // The axis spans whole days: the points and ticks sit at local midnight, so
-  // a range carrying a time of day would project the first of them left of
-  // the plot area. Also guard against a zero-width axis (start === end) which
-  // would make Chartist divide by zero when projecting points.
-  const low = props.startDate.clone().startOf('day').valueOf();
-  const high = Math.max(
-    props.endDate.clone().startOf('day').valueOf(),
-    low + MS_PER_DAY,
-  );
-
-  // As in the profit and loss chart, selecting a date scales the axis to it.
+  // As in the profit and loss chart, selecting a period scales the axis to it.
   const selected = props.selectedSegment?.index;
   const fullRange = linesValueRange(balances);
   const ownRange =
@@ -485,23 +434,43 @@ const BalanceVisualization: React.FC<{
       low: range?.low,
       high: range?.high,
     },
-    axisX: {
-      type: Chartist.FixedScaleAxis,
-      low,
-      high,
-      ticks,
-      labelInterpolationFnc: makeChartLabelFormatter(
-        props.interval,
-        ticks.length,
-      ),
-    },
+    axisX: periodAxis(periods.length),
   };
+
+  const onSelect = (index: number): void =>
+    props.setSelectedSegment(
+      selected !== undefined
+        ? null
+        : makePeriodSegment(
+            index,
+            periods[index],
+            balances[0][index].y ?? 0,
+            props.interval,
+          ),
+    );
 
   const listener = useStableListener({
     created: (chart) => {
       yAxis.onCreated(chart);
       plot.onCreated(chart);
+      const drawAxis = (highlighted?: number): void =>
+        drawCalendarAxis(chart, periods, props.interval, highlighted);
+      drawAxis(selected);
       const { svg, chartRect, axisY } = chart;
+      addPeriodTargets(
+        chart,
+        periods.map((_, index) => {
+          const own = linesValueRange(balances, index);
+          // A period without recorded data has nothing to select.
+          return (
+            own && {
+              ...own,
+              onClick: () => onSelect(index),
+              onHover: (hovering) => drawAxis(hovering ? index : selected),
+            }
+          );
+        }),
+      );
       if (selected === undefined || !svg || !chartRect) return;
       // The lines and points are faded together: each on its own, they would
       // show through where they overlap.
@@ -509,10 +478,8 @@ const BalanceVisualization: React.FC<{
       const clipId = addPlotClip(svg, chartRect);
       lines?.setAttribute('clip-path', `url(#${clipId})`);
       lines?.classList.add('ledger-chart-line-faded');
-      const center =
-        chartRect.x1 +
-        ((xs[selected] - low) / (high - low)) * (chartRect.x2 - chartRect.x1);
-      // The points of the selected date stand out on top of them.
+      const center = periodCenter(chartRect, selected, periods.length);
+      // The points of the selected period stand out on top of them.
       const points = svg.elem('g', {}, 'ledger-chart-overlay');
       values.forEach(({ at }) => {
         const y = chartRect.y1 - (axisY?.projectValue(at) ?? 0);
@@ -522,45 +489,14 @@ const BalanceVisualization: React.FC<{
           'ct-point ct-point-selected',
         );
       });
-      drawValues(
-        chart,
-        values,
-        center,
-      );
+      drawValues(chart, values, center, 10);
     },
     draw: (dpoint) => {
-      if (splitXAxisLabel(dpoint)) return;
       if (alignYAxisLabel(dpoint)) return;
-      if (dpoint.type !== 'point') {
-        return;
+      if (dpoint.type === 'point') {
+        const size = pointSize(dpoint.axisX.chartRect, periods.length);
+        dpoint.element.attr({ style: `stroke-width: ${size}px` });
       }
-      const node = dpoint.element.getNode();
-      const onSelect = (): void => {
-        if (selected !== undefined) {
-          props.setSelectedSegment(null);
-          return;
-        }
-        // The first point does not span a full interval — it sits wherever the
-        // date range (or the recorded data) begins — so it is presented as the
-        // starting balance rather than as a (possibly degenerate) date range.
-        if (dpoint.index === 0) {
-          props.setSelectedSegment(
-            makeStartingBalanceSegment(visibleBuckets[0], dpoint.value.y),
-          );
-          return;
-        }
-        props.setSelectedSegment(
-          makeChartSegment(
-            visibleBuckets,
-            dpoint.index,
-            window.moment(visibleBuckets[dpoint.index - 1]),
-            dpoint.value.y,
-            props.interval,
-          ),
-        );
-      };
-      node.addEventListener('click', onSelect);
-      addHitTarget(dpoint, onSelect);
     },
   });
 
@@ -638,6 +574,7 @@ const drawLineOverBars = (
     { 'clip-path': `url(#${clipId})` },
     selectedIndex === undefined ? '' : 'ledger-chart-line-faded',
   );
+  const style = `stroke-width: ${pointSize(chartRect, values.length)}px`;
   const path = points
     // A new line starts after every gap.
     .map((p, i) => (p ? `${points[i - 1] ? 'L' : 'M'}${p.x},${p.y}` : ''))
@@ -649,7 +586,7 @@ const drawLineOverBars = (
     if (i === selectedIndex) {
       overlay.elem('line', position, 'ct-point ct-point-selected');
     } else {
-      line.elem('line', position, 'ct-point');
+      line.elem('line', { ...position, style }, 'ct-point');
     }
   });
 };
@@ -711,12 +648,14 @@ const usePlot = (): {
  * drawValues writes the selected values beside their bar or points, each joined
  * by a line in its account's color to the part it belongs to. Written on the
  * chart itself, values close together would cover each other. The values are
- * aligned on the right, so that their digits line up.
+ * aligned on the right, so that their digits line up. The lines start `gap`
+ * beside the center of the bar or points.
  */
 const drawValues = (
   { svg, chartRect, axisY }: ChartCreatedEvent,
   values: ChartValue[],
   center: number,
+  gap: number,
 ): void => {
   if (!svg || !chartRect || !axisY || values.length === 0) return;
   const anchors = values.map(({ at }) => chartRect.y1 - axisY.projectValue(at));
@@ -745,7 +684,7 @@ const drawValues = (
 
   // To the right of them, or to the left near the right edge.
   const side = center + 24 + width <= chartRect.x2 ? 1 : -1;
-  const start = center + side * (Platform.isMobile ? 5 : 10);
+  const start = center + side * gap;
   const end = center + side * 24;
   const left = side > 0 ? end : end - width;
   values.forEach(({ className }, i) => {
@@ -770,6 +709,10 @@ const drawValues = (
     texts[i].attr({ x: left + width - VALUE_PADDING });
   });
 };
+
+/** barWidth leaves some space between the bars, however many there are. */
+const barWidth = (rect: ChartRect, count: number): number =>
+  Math.min(20, (0.72 * (rect.x2 - rect.x1)) / count);
 
 const DeltaVisualization: React.FC<{
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
@@ -862,10 +805,10 @@ const DeltaVisualization: React.FC<{
       ...(zoom ?? addValueSpace(fullRange)),
     },
     axisX: {
-      labelInterpolationFnc: makeChartLabelFormatter(
-        props.interval,
-        periods.length,
-      ),
+      // The axis is drawn by drawCalendarAxis.
+      offset: CALENDAR_AXIS_HEIGHT,
+      showLabel: false,
+      showGrid: false,
     },
   };
 
@@ -885,13 +828,20 @@ const DeltaVisualization: React.FC<{
     created: (chart) => {
       yAxis.onCreated(chart);
       plot.onCreated(chart);
+      const drawAxis = (highlighted?: number): void =>
+        drawCalendarAxis(chart, periods, props.interval, highlighted);
+      drawAxis(selected);
       addPeriodTargets(
         chart,
         periods.map((_, index) => {
           const bars = stackedValueRange(deltas, netWorthDeltas, index);
           // A period without any bar has nothing to select.
           return bars.low < bars.high
-            ? { ...bars, onClick: () => onSelect(index) }
+            ? {
+                ...bars,
+                onClick: () => onSelect(index),
+                onHover: (hovering) => drawAxis(hovering ? index : selected),
+              }
             : null;
         }),
       );
@@ -907,10 +857,10 @@ const DeltaVisualization: React.FC<{
         chart,
         values,
         periodCenter(chart.chartRect, selected, periods.length),
+        barWidth(chart.chartRect, periods.length) / 2,
       );
     },
     draw: (dpoint) => {
-      if (splitXAxisLabel(dpoint)) return;
       if (alignYAxisLabel(dpoint)) return;
       if (dpoint.type !== 'bar') {
         return;
@@ -924,7 +874,11 @@ const DeltaVisualization: React.FC<{
           chartRect.y1,
           Math.max(chartRect.y2, chartRect.y1 - axisY.projectValue(value)),
         );
-      dpoint.element.attr({ y1: project(from), y2: project(to) });
+      dpoint.element.attr({
+        y1: project(from),
+        y2: project(to),
+        style: `stroke-width: ${barWidth(chartRect, periods.length)}px`,
+      });
 
       if (selected !== undefined && selected !== dpoint.index) {
         // Fade the bars of the buckets that are not selected so the selected

@@ -7,15 +7,16 @@ import {
   makeBalanceData,
   makeDailyAccountBalanceChangeMap,
   makeDailyBalanceMap,
+  makeNetWorthData,
   makeNetWorthDeltaData,
   makePeriodDeltaData,
   makeStackedDeltaData,
   stackBars,
   stackedAccountNames,
   stackedValueRange,
-  visibleChartBuckets,
   zoomValueRange,
 } from '../src/balance-utils';
+import type { IntervalPeriod } from '../src/date-utils';
 import { EnhancedTransaction, FileBlock } from '../src/parser';
 import * as moment from 'moment';
 
@@ -265,7 +266,13 @@ describe('make account visualization data', () => {
     'Expenses:Spending Money',
     'Credit:Citi',
   ];
-  const buckets = ['2021-12-14', '2021-12-15', '2021-12-16', '2021-12-17'];
+  const period = (start: string, end: string): IntervalPeriod => ({
+    start: moment(start),
+    end: moment(end),
+  });
+  const days = ['2021-12-14', '2021-12-15', '2021-12-16', '2021-12-17'].map(
+    (day) => period(day, day),
+  );
   const balanceMap: Map<string, Map<string, number>> = new Map([
     [
       '2021-12-14',
@@ -307,7 +314,7 @@ describe('make account visualization data', () => {
     test('When there is no child account', () => {
       const result = makeBalanceData(
         balanceMap,
-        buckets,
+        days,
         'Expenses:Food:Grocery',
         allAccounts,
       );
@@ -322,7 +329,7 @@ describe('make account visualization data', () => {
     test('When there is a child account', () => {
       const result = makeBalanceData(
         balanceMap,
-        buckets,
+        days,
         'Expenses:Food',
         allAccounts,
       );
@@ -334,17 +341,58 @@ describe('make account visualization data', () => {
       ]);
     });
   });
-  describe('makePeriodDeltaData()', () => {
-    // One single-day period per bucket date, mirroring a "day" interval.
-    const periods = buckets.map((day) => ({
-      start: moment(day),
-      end: moment(day),
-    }));
+  describe('periods and recorded data', () => {
+    // Recorded from 2021-12-14 through 2021-12-17.
+    const periods = [
+      period('2021-11-01', '2021-11-30'),
+      period('2021-12-01', '2021-12-15'),
+      period('2021-12-16', '2021-12-31'),
+      period('2022-01-01', '2022-01-31'),
+    ];
+    const values = (data: { y: number | null }[]): (number | null)[] =>
+      data.map(({ y }) => y);
 
+    test('a balance is the one at the end of the period', () => {
+      expect(
+        values(
+          makeBalanceData(balanceMap, periods, 'Credit:Citi', allAccounts),
+        ),
+      ).toEqual([null, -20, -250, null]);
+      expect(
+        values(
+          makeNetWorthData(balanceMap, periods, new Set(['Credit:Citi'])),
+        ),
+      ).toEqual([null, -20, -250, null]);
+    });
+
+    test('a period reaching into the future ends with the last day', () => {
+      expect(
+        values(
+          makePeriodDeltaData(balanceMap, periods, 'Credit:Citi', allAccounts),
+        ),
+      ).toEqual([null, -20, -230, null]);
+      expect(
+        values(
+          makeNetWorthDeltaData(balanceMap, periods, new Set(['Credit:Citi'])),
+        ),
+      ).toEqual([null, -20, -230, null]);
+    });
+
+    test('a period beginning right after the last day has no change', () => {
+      const next = [period('2021-12-18', '2021-12-24')];
+      expect(
+        values(
+          makePeriodDeltaData(balanceMap, next, 'Credit:Citi', allAccounts),
+        ),
+      ).toEqual([null]);
+    });
+  });
+
+  describe('makePeriodDeltaData()', () => {
     test('When there is no child account', () => {
       const result = makePeriodDeltaData(
         balanceMap,
-        periods,
+        days,
         'Expenses:Food:Grocery',
         allAccounts,
       );
@@ -359,7 +407,7 @@ describe('make account visualization data', () => {
     test('When there is a child account', () => {
       const result = makePeriodDeltaData(
         balanceMap,
-        periods,
+        days,
         'Expenses:Food',
         allAccounts,
       );
@@ -477,12 +525,8 @@ describe('make account visualization data', () => {
     const netWorthAccounts = new Set(['Credit:Citi']);
 
     test('is the change of only the net worth accounts per period', () => {
-      const periods = buckets.map((day) => ({
-        start: moment(day),
-        end: moment(day),
-      }));
       expect(
-        makeNetWorthDeltaData(balanceMap, periods, netWorthAccounts),
+        makeNetWorthDeltaData(balanceMap, days, netWorthAccounts),
       ).toEqual([
         { x: '2021-12-14', y: -20 },
         { x: '2021-12-15', y: 0 },
@@ -669,41 +713,6 @@ describe('make account visualization data', () => {
         low: 0,
         high: 7,
       });
-    });
-  });
-  describe('visibleChartBuckets()', () => {
-    // Data recorded from 2021-12-14 through 2021-12-17 (see balanceMap above).
-    test('keeps buckets which have recorded data', () => {
-      expect(visibleChartBuckets(balanceMap, buckets)).toEqual(buckets);
-    });
-
-    test('starts at the first recorded day when the range begins earlier', () => {
-      // A "last year"-style range starting before the first transaction: the
-      // leading buckets have no data, but the line should still begin at the
-      // first transaction rather than at the next calendar boundary.
-      const result = visibleChartBuckets(balanceMap, [
-        '2021-11-20',
-        '2021-12-01',
-        '2021-12-15',
-        '2021-12-17',
-      ]);
-      expect(result).toEqual(['2021-12-14', '2021-12-15', '2021-12-17']);
-    });
-
-    test('does not inject the data start when the range begins after it', () => {
-      const result = visibleChartBuckets(balanceMap, [
-        '2021-12-15',
-        '2021-12-17',
-      ]);
-      expect(result).toEqual(['2021-12-15', '2021-12-17']);
-    });
-
-    test('returns no buckets when the range ends before any data', () => {
-      const result = visibleChartBuckets(balanceMap, [
-        '2021-11-01',
-        '2021-11-15',
-      ]);
-      expect(result).toEqual([]);
     });
   });
 });

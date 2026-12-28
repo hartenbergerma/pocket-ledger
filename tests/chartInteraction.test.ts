@@ -6,11 +6,11 @@ import {
   ChartSvg,
   formatChartValue,
   formatExactValue,
+  formatSegmentLabel,
   getAxisRange,
   labelsFit,
-  makeChartSegment,
+  makePeriodPoints,
   makePeriodSegment,
-  makeStartingBalanceSegment,
   spreadLabels,
   widestAxisLabels,
 } from '../src/ui/chartInteraction';
@@ -20,66 +20,6 @@ import * as moment from 'moment';
 window.moment = moment;
 // The bundled plugin imports Chartist as a default export, which it lacks here.
 Object.assign(Chartist, { default: Chartist });
-
-describe('makeChartSegment()', () => {
-  const buckets = ['2026-01-01', '2026-02-01', '2026-03-01'];
-
-  test('shows the complete preceding calendar month for a bucket on the 1st', () => {
-    const segment = makeChartSegment(
-      buckets,
-      2,
-      window.moment('2026-02-01'),
-      1234,
-      'month',
-    );
-    expect(segment.index).toEqual(2);
-    // Bucket 2026-03-01 (1st of March) → show February: 2026-02-01 to 2026-02-28
-    expect(segment.filterStart.format('YYYY-MM-DD')).toEqual('2026-02-01');
-    expect(segment.filterEnd.format('YYYY-MM-DD')).toEqual('2026-02-28');
-    expect(segment.value).toEqual(1234);
-  });
-
-  test('formats the label using the month and year for a monthly interval', () => {
-    const segment = makeChartSegment(
-      buckets,
-      1,
-      window.moment('2026-01-01'),
-      0,
-      'month',
-    );
-    // Bucket 2026-02-01 (1st of Feb) → show January: 2026-01-01 to 2026-01-31
-    expect(segment.label).toEqual('January 2026');
-  });
-
-  test('formats the label using just the date for a daily interval', () => {
-    const segment = makeChartSegment(
-      buckets,
-      1,
-      window.moment('2026-01-01'),
-      0,
-      'day',
-    );
-    expect(segment.label).toEqual('01.02.26');
-  });
-
-  test('formats the label using the calendar week and date range for a weekly interval', () => {
-    const weeklyBuckets = ['2026-03-15', '2026-03-22', '2026-03-29'];
-    const segment = makeChartSegment(
-      weeklyBuckets,
-      2,
-      window.moment('2026-03-22'),
-      0,
-      'week',
-    );
-    expect(segment.label).toEqual('KW13 (23.03.-29.03.26)');
-  });
-
-  test('does not mutate the provided previous boundary', () => {
-    const prev = window.moment('2026-02-01');
-    makeChartSegment(buckets, 2, prev, 0, 'month');
-    expect(prev.format('YYYY-MM-DD')).toEqual('2026-02-01');
-  });
-});
 
 describe('makePeriodSegment()', () => {
   test('labels a full calendar month period with the month and year', () => {
@@ -147,18 +87,32 @@ describe('makePeriodSegment()', () => {
   });
 });
 
-describe('makeStartingBalanceSegment()', () => {
-  test('labels the first point as the starting balance on its date', () => {
-    const segment = makeStartingBalanceSegment('2025-08-21', 1500);
-    expect(segment.index).toEqual(0);
-    expect(segment.label).toEqual('Starting balance (21.08.25)');
-    expect(segment.value).toEqual(1500);
+describe('formatSegmentLabel()', () => {
+  test.each([
+    ['2026-03-23', '2026-03-29', 'week', 'KW13 (23.03.-29.03.26)'],
+    ['2026-07-01', '2026-09-30', 'quarter', 'Q3 2026'],
+    ['2024-03-10', '2024-03-31', 'quarter', 'Q1 (10.03.-31.03.24)'],
+    ['2025-01-01', '2025-12-31', 'year', '2025'],
+    ['2026-01-01', '2026-12-27', 'year', '2026 (01.01.-27.12.26)'],
+  ] as const)('%p to %p by %p is %p', (start, end, interval, label) => {
+    expect(
+      formatSegmentLabel(window.moment(start), window.moment(end), interval),
+    ).toEqual(label);
   });
+});
 
-  test('filters transactions to just the opening day', () => {
-    const segment = makeStartingBalanceSegment('2025-08-21', 0);
-    expect(segment.filterStart.format('YYYY-MM-DD')).toEqual('2025-08-21');
-    expect(segment.filterEnd.format('YYYY-MM-DD')).toEqual('2025-08-21');
+describe('makePeriodPoints()', () => {
+  test('places values in the middle of their period and leaves out gaps', () => {
+    expect(
+      makePeriodPoints([
+        { x: '2026-01-01', y: null },
+        { x: '2026-02-01', y: 0 },
+        { x: '2026-03-01', y: 5 },
+      ]),
+    ).toEqual([
+      { x: 1.5, y: 0 },
+      { x: 2.5, y: 5 },
+    ]);
   });
 });
 
@@ -372,6 +326,21 @@ describe('addPeriodTargets()', () => {
     const event = chart();
     addPeriodTargets(event, [{ low: -500, high: 500, onClick }]);
     expect(boxes(event.svg)).toEqual([[50, 10, 200, 200]]);
+  });
+
+  test('reports a mouse pointing at a period, but not a touch', () => {
+    const event = chart();
+    const onHover = jest.fn();
+    addPeriodTargets(event, [{ low: 0, high: 50, onClick, onHover }]);
+    const point = (type: string, pointerType: string): void => {
+      const e = Object.assign(new Event(type), { pointerType });
+      targets(event.svg)[0].dispatchEvent(e);
+    };
+    point('pointerenter', 'touch');
+    expect(onHover).not.toHaveBeenCalled();
+    point('pointerenter', 'mouse');
+    point('pointerleave', 'mouse');
+    expect(onHover.mock.calls).toEqual([[true], [false]]);
   });
 
   test('leaves out periods that are null', () => {

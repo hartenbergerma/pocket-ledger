@@ -3,9 +3,6 @@ import {
   chooseInterval,
   formatDateRangeLabel,
   formatDayRange,
-  makeAxisTicks,
-  makeBucketNames,
-  makeChartLabelFormatter,
   makeIntervalPeriods,
   resolveDateRange,
 } from '../src/date-utils';
@@ -37,6 +34,16 @@ describe('chooseInterval()', () => {
   test('long ranges use monthly resolution', () => {
     expect(chooseInterval(moment('2020-12-08'), moment('2021-12-08'))).toEqual(
       'month',
+    );
+  });
+  test.each([
+    ['2025-06-27', 'month'], // 18 months
+    ['2024-12-27', 'quarter'], // 2 years
+    ['2021-12-27', 'quarter'], // 5 years
+    ['2020-12-27', 'year'], // 6 years
+  ])('a range from %p to 2026-12-27 uses %p resolution', (start, interval) => {
+    expect(chooseInterval(moment(start), moment('2026-12-27'))).toEqual(
+      interval,
     );
   });
 });
@@ -122,140 +129,6 @@ describe('formatDateRangeLabel()', () => {
   });
 });
 
-describe('makeChartLabelFormatter()', () => {
-  test('formats day buckets without skipping when there are few', () => {
-    const formatter = makeChartLabelFormatter('day', 7);
-    expect(formatter('2021-12-01', 0)).toEqual('Dec 1');
-    expect(formatter('2021-12-02', 1)).toEqual('Dec 2');
-  });
-  test('skips labels when there are many buckets', () => {
-    const formatter = makeChartLabelFormatter('day', 31);
-    expect(formatter('2021-12-01', 0)).toEqual('Dec 1');
-    expect(formatter('2021-12-02', 1)).toBeNull();
-    expect(formatter('2021-12-04', 3)).toEqual('Dec 4');
-  });
-  test('formats month buckets with the short year', () => {
-    const formatter = makeChartLabelFormatter('month', 12);
-    expect(formatter('2021-12-01', 0)).toEqual('Dec 21');
-  });
-});
-
-describe('makeBucketNames()', () => {
-  // The end date is always included as the final bucket so that the most recent
-  // transactions are represented in the chart, even when the range does not
-  // divide evenly into the interval.
-  describe('week', () => {
-    // Dec 1 2021 is a Wednesday; intermediate buckets snap to Mondays.
-    test('less than a week', () => {
-      const result = makeBucketNames(
-        'week',
-        moment('2021-12-01'),
-        moment('2021-12-03'),
-      );
-      // Dec 6 (first Monday) is after the end date, so no intermediate bucket.
-      expect(result).toEqual(['2021-12-01', '2021-12-03']);
-    });
-    test('exactly a week', () => {
-      const result = makeBucketNames(
-        'week',
-        moment('2021-12-01'),
-        moment('2021-12-07'),
-      );
-      // Dec 6 (Monday) is before Dec 7, so it is included.
-      expect(result).toEqual(['2021-12-01', '2021-12-06', '2021-12-07']);
-    });
-    test('exactly 8 days', () => {
-      const result = makeBucketNames(
-        'week',
-        moment('2021-12-01'),
-        moment('2021-12-08'),
-      );
-      // Dec 6 (Monday) is included; Dec 13 is after the end date.
-      expect(result).toEqual(['2021-12-01', '2021-12-06', '2021-12-08']);
-    });
-    test('longer', () => {
-      // Nov 1 2021 is a Monday, so intermediate buckets are just the next Mondays.
-      const result = makeBucketNames(
-        'week',
-        moment('2021-11-01'),
-        moment('2021-12-08'),
-      );
-      expect(result).toEqual([
-        '2021-11-01',
-        '2021-11-08',
-        '2021-11-15',
-        '2021-11-22',
-        '2021-11-29',
-        '2021-12-06',
-        '2021-12-08',
-      ]);
-    });
-    test('snaps intermediate buckets to Mondays for an off-boundary start', () => {
-      // Dec 1 (Wednesday) → Dec 22 (Wednesday); Mondays in between: 6, 13, 20.
-      const result = makeBucketNames(
-        'week',
-        moment('2021-12-01'),
-        moment('2021-12-22'),
-      );
-      expect(result).toEqual([
-        '2021-12-01',
-        '2021-12-06',
-        '2021-12-13',
-        '2021-12-20',
-        '2021-12-22',
-      ]);
-    });
-  });
-  describe('month', () => {
-    test('less than a month', () => {
-      const result = makeBucketNames(
-        'month',
-        moment('2021-12-01'),
-        moment('2021-12-03'),
-      );
-      expect(result).toEqual(['2021-12-01', '2021-12-03']);
-    });
-    test('slightly over a month', () => {
-      const result = makeBucketNames(
-        'month',
-        moment('2021-12-01'),
-        moment('2022-01-01'),
-      );
-      expect(result).toEqual(['2021-12-01', '2022-01-01']);
-    });
-    test('does not duplicate the end date when it aligns to a bucket', () => {
-      const result = makeBucketNames(
-        'month',
-        moment('2021-10-01'),
-        moment('2021-12-01'),
-      );
-      expect(result).toEqual(['2021-10-01', '2021-11-01', '2021-12-01']);
-    });
-    test('snaps intermediate buckets to month starts for an off-boundary start', () => {
-      // Only the first (Oct 15) and last (Jun 10) buckets are off a month
-      // boundary; everything in between falls on the 1st so the points line up
-      // with the axis ticks.
-      const result = makeBucketNames(
-        'month',
-        moment('2025-10-15'),
-        moment('2026-06-10'),
-      );
-      expect(result).toEqual([
-        '2025-10-15',
-        '2025-11-01',
-        '2025-12-01',
-        '2026-01-01',
-        '2026-02-01',
-        '2026-03-01',
-        '2026-04-01',
-        '2026-05-01',
-        '2026-06-01',
-        '2026-06-10',
-      ]);
-    });
-  });
-});
-
 describe('makeIntervalPeriods()', () => {
   const fmt = (
     periods: { start: moment.Moment; end: moment.Moment }[],
@@ -318,6 +191,20 @@ describe('makeIntervalPeriods()', () => {
     ]);
   });
 
+  test('quarter and year periods align to the calendar', () => {
+    const start = moment('2025-08-21');
+    const end = moment('2026-02-10');
+    expect(fmt(makeIntervalPeriods('quarter', start, end))).toEqual([
+      ['2025-08-21', '2025-09-30'],
+      ['2025-10-01', '2025-12-31'],
+      ['2026-01-01', '2026-02-10'],
+    ]);
+    expect(fmt(makeIntervalPeriods('year', start, end))).toEqual([
+      ['2025-08-21', '2025-12-31'],
+      ['2026-01-01', '2026-02-10'],
+    ]);
+  });
+
   test('a single-day range produces a single period', () => {
     const periods = makeIntervalPeriods(
       'month',
@@ -325,72 +212,6 @@ describe('makeIntervalPeriods()', () => {
       moment('2025-08-21'),
     );
     expect(fmt(periods)).toEqual([['2025-08-21', '2025-08-21']]);
-  });
-});
-
-describe('makeAxisTicks()', () => {
-  test('month ticks fall on the first of each month within the range', () => {
-    const start = moment('2025-10-15');
-    const end = moment('2026-06-10');
-    const buckets = makeBucketNames('month', start, end);
-    const ticks = makeAxisTicks('month', start, end, buckets).map((t) =>
-      moment(t).format('YYYY-MM-DD'),
-    );
-    // The partial first (Oct 15) and last (Jun 10) days are not ticks; the
-    // month boundaries between them are.
-    expect(ticks).toEqual([
-      '2025-11-01',
-      '2025-12-01',
-      '2026-01-01',
-      '2026-02-01',
-      '2026-03-01',
-      '2026-04-01',
-      '2026-05-01',
-      '2026-06-01',
-    ]);
-  });
-  test('a start on the first of a month is kept as a tick', () => {
-    const start = moment('2025-10-01');
-    const end = moment('2025-12-01');
-    const buckets = makeBucketNames('month', start, end);
-    const ticks = makeAxisTicks('month', start, end, buckets).map((t) =>
-      moment(t).format('YYYY-MM-DD'),
-    );
-    expect(ticks).toEqual(['2025-10-01', '2025-11-01', '2025-12-01']);
-  });
-  test('day interval ticks at the bucket dates', () => {
-    const start = moment('2021-12-01');
-    const end = moment('2021-12-03');
-    const buckets = makeBucketNames('day', start, end);
-    const ticks = makeAxisTicks('day', start, end, buckets).map((t) =>
-      moment(t).format('YYYY-MM-DD'),
-    );
-    expect(ticks).toEqual(buckets);
-  });
-  test('week ticks fall on Mondays within the range', () => {
-    // Dec 1 2021 is a Wednesday; Mondays in range: Dec 6, 13, 20.
-    const start = moment('2021-12-01');
-    const end = moment('2021-12-22');
-    const buckets = makeBucketNames('week', start, end);
-    const ticks = makeAxisTicks('week', start, end, buckets).map((t) =>
-      moment(t).format('YYYY-MM-DD'),
-    );
-    expect(ticks).toEqual(['2021-12-06', '2021-12-13', '2021-12-20']);
-  });
-  test('week ticks keep a Monday start as the first tick', () => {
-    // Nov 1 2021 is a Monday; it should appear as the first tick.
-    const start = moment('2021-11-01');
-    const end = moment('2021-11-22');
-    const buckets = makeBucketNames('week', start, end);
-    const ticks = makeAxisTicks('week', start, end, buckets).map((t) =>
-      moment(t).format('YYYY-MM-DD'),
-    );
-    expect(ticks).toEqual([
-      '2021-11-01',
-      '2021-11-08',
-      '2021-11-15',
-      '2021-11-22',
-    ]);
   });
 });
 

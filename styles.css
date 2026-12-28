@@ -2053,14 +2053,28 @@ least as specific as its label rules (up to .ct-chart-bar
 .ct-label.ct-horizontal.ct-end), so they win over them.
 */
 
-/* Two-line x-axis labels (see splitXAxisLabel in chartInteraction.ts). */
-.ct-labels .ct-label.ct-horizontal.ledger-two-line-label {
-  display: block;
-  text-align: center;
+/* The x-axis of the charts (see drawCalendarAxis in ui/calendarAxis.ts). */
+.ledger-chart-axis {
+  pointer-events: none;
 }
 
-.ct-labels .ct-label.ct-horizontal.ledger-two-line-label-shift {
-  transform: translateX(-50%);
+.ledger-chart-axis text {
+  fill: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.ledger-chart-axis line {
+  stroke: var(--text-faint);
+  stroke-width: 1px;
+}
+
+.ledger-chart-axis .ledger-chart-period {
+  fill: var(--interactive-accent);
+}
+
+.ledger-chart-axis .ledger-chart-period-text {
+  fill: var(--text-on-accent);
+  font-weight: 600;
 }
 
 /* Y-axis labels: right-aligned against the plot and centered on their tick
