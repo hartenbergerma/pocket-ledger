@@ -18,6 +18,7 @@ import { Interval, IntervalPeriod, makeIntervalPeriods } from '../date-utils';
 import type { TransactionCache } from '../parser';
 import { shortenAccountName } from '../transaction-utils';
 import { drawCalendarAxis } from './calendarAxis';
+import { ChartHeading, IntervalChoice } from './ChartHeading';
 import {
   addPeriodTargets,
   alignYAxisLabel,
@@ -30,6 +31,7 @@ import {
   formatExactValue,
   getAxisRange,
   labelsFit,
+  lineWidth,
   makePeriodPoints,
   makePeriodSegment,
   NET_WORTH_CLASS,
@@ -41,13 +43,13 @@ import {
   useYAxisOffset,
   widestAxisLabels,
 } from './chartInteraction';
+import { Segment, SegmentedControl } from './SegmentedControl';
 import type {
   IBarChartOptions,
   IChartistSvg,
   ILineChartOptions,
 } from 'chartist';
 import type { Moment } from 'moment';
-import { Platform } from 'obsidian';
 import React from 'react';
 import ChartistGraph from 'react-chartist';
 import styled from 'styled-components';
@@ -55,7 +57,7 @@ import styled from 'styled-components';
 type ChartMode = 'balance' | 'pnl';
 
 /** The two charts, with the path of each one's icon. */
-const CHART_MODES: { id: ChartMode; label: string; icon: string }[] = [
+const CHART_MODES: Segment<ChartMode>[] = [
   {
     id: 'balance',
     label: 'Account Balance',
@@ -68,60 +70,13 @@ const CHART_MODES: { id: ChartMode; label: string; icon: string }[] = [
   },
 ];
 
-const ChartSwitch = styled.div<{ $mobile: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: ${({ $mobile }) => ($mobile ? '8px 0 14px' : '0 0 14px')};
-  font-weight: var(--font-semibold, 600);
-
-  .ledger-chart-modes {
-    display: flex;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 8px;
-    background: var(--background-secondary);
-  }
-
-  /* The doubled selector outranks Obsidian's own mobile button styles. */
-  && button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: ${({ $mobile }) => ($mobile ? 44 : 38)}px;
-    height: ${({ $mobile }) => ($mobile ? 38 : 26)}px;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  && button[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--text-normal) 20%, transparent);
-    color: var(--text-normal);
-  }
-
-  svg {
-    display: block;
-    flex-shrink: 0;
-    width: 18px;
-    height: 18px;
-  }
-`;
-
 /** The account names in the colors of the chart, in a row below it. */
 const Legend = styled.ul`
   &.ct-legend {
     display: flex;
     flex-wrap: wrap;
     gap: 8px 18px;
-    /* Sets the chart apart from the toolbar of the transactions below. */
-    margin: 4px 0 26px;
+    margin: var(--size-4-2) 0 0;
     padding: 0 0 0 12px;
   }
 
@@ -156,6 +111,7 @@ const Chart = styled.div<{ $selected: boolean }>`
 
   /* The x-axis may reach a little below the SVG boundary. */
   svg {
+    display: block;
     overflow: visible;
   }
 
@@ -225,7 +181,7 @@ export const AccountVisualization: React.FC<{
   selection: AccountSelection;
   startDate: Moment;
   endDate: Moment;
-  interval: Interval;
+  intervalChoice: IntervalChoice;
   currencySymbol: string;
   // How many segments of the account names the legend shows (see ISettings).
   accountNameSegments: number;
@@ -235,6 +191,7 @@ export const AccountVisualization: React.FC<{
   // TODO: Set the default mode based on the type of account selected
   const [mode, setMode] = React.useState<ChartMode>('balance');
 
+  const { interval } = props.intervalChoice;
   const { accounts } = props.selection;
   // The net worth, when selected too, is the first series of the chart.
   const netWorthAccounts = React.useMemo(
@@ -244,11 +201,7 @@ export const AccountVisualization: React.FC<{
   );
   // Both charts have one bar or point per calendar-aligned period (clipped to
   // the date range at both ends), right above the label of that period.
-  const periods = makeIntervalPeriods(
-    props.interval,
-    props.startDate,
-    props.endDate,
-  );
+  const periods = makeIntervalPeriods(interval, props.startDate, props.endDate);
   const deltas = makeStackedDeltaData(
     props.dailyAccountBalanceMap,
     periods,
@@ -268,7 +221,7 @@ export const AccountVisualization: React.FC<{
         accounts={accounts}
         netWorthAccounts={netWorthAccounts}
         periods={periods}
-        interval={props.interval}
+        interval={interval}
         currencySymbol={props.currencySymbol}
         selectedSegment={props.selectedSegment}
         setSelectedSegment={props.setSelectedSegment}
@@ -279,7 +232,7 @@ export const AccountVisualization: React.FC<{
         periods={periods}
         deltas={deltas}
         netWorthAccounts={netWorthAccounts}
-        interval={props.interval}
+        interval={interval}
         currencySymbol={props.currencySymbol}
         selectedSegment={props.selectedSegment}
         setSelectedSegment={props.setSelectedSegment}
@@ -288,36 +241,23 @@ export const AccountVisualization: React.FC<{
 
   return (
     <>
-      <ChartSwitch $mobile={Platform.isMobile}>
-        <div className="ledger-chart-modes" role="group" aria-label="Chart">
-          {CHART_MODES.map(({ id, label, icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-label={label}
-              aria-pressed={id === mode}
-              onClick={() => {
-                if (id === mode) return;
-                props.setSelectedSegment(null);
-                setMode(id);
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d={icon} />
-              </svg>
-            </button>
-          ))}
-        </div>
+      <ChartHeading
+        startDate={props.startDate}
+        endDate={props.endDate}
+        choice={props.intervalChoice}
+        mark={mode === 'pnl' ? 'bar' : 'point'}
+      >
+        <SegmentedControl
+          label="Chart"
+          options={CHART_MODES}
+          value={mode}
+          onChange={(next) => {
+            props.setSelectedSegment(null);
+            setMode(next);
+          }}
+        />
         <span>{CHART_MODES.find(({ id }) => id === mode)?.label}</span>
-      </ChartSwitch>
+      </ChartHeading>
 
       <Chart
         $selected={props.selectedSegment !== null}
@@ -496,6 +436,9 @@ const BalanceVisualization: React.FC<{
       if (dpoint.type === 'point') {
         const size = pointSize(dpoint.axisX.chartRect, periods.length);
         dpoint.element.attr({ style: `stroke-width: ${size}px` });
+      } else if (dpoint.type === 'line') {
+        const width = lineWidth(dpoint.chartRect, periods.length);
+        dpoint.element.attr({ style: `stroke-width: ${width}px` });
       }
     },
   });
@@ -579,7 +522,12 @@ const drawLineOverBars = (
     // A new line starts after every gap.
     .map((p, i) => (p ? `${points[i - 1] ? 'L' : 'M'}${p.x},${p.y}` : ''))
     .join('');
-  line.elem('path', { d: path }, 'ct-line');
+  const width = lineWidth(chartRect, values.length);
+  line.elem(
+    'path',
+    { d: path, style: `stroke-width: ${width}px` },
+    'ct-line',
+  );
   points.forEach((p, i) => {
     if (!p) return;
     const position = { x1: p.x, y1: p.y, x2: p.x + 0.01, y2: p.y };

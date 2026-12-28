@@ -302,7 +302,7 @@ export class Tutorial {
     this.stop();
     this.leaf = leaf;
     this.partOne = !!tour;
-    this.root = doc.body.createDiv({ cls: 'ledger-tour' });
+    this.root = doc.body.createDiv({ cls: 'ledger-tour ledger-corners' });
     ReactDOM.render(
       React.createElement(Tour, {
         steps,

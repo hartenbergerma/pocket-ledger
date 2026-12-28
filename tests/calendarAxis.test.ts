@@ -1,9 +1,11 @@
 import { Interval, makeIntervalPeriods } from '../src/date-utils';
 import {
+  addYearNames,
   drawCalendarAxis,
   formatAxisPeriod,
   makeAxisBands,
   makeAxisLabels,
+  nameAxisBands,
 } from '../src/ui/calendarAxis';
 import { ChartSvg } from '../src/ui/chartInteraction';
 import * as Chartist from 'chartist';
@@ -61,6 +63,80 @@ describe('makeAxisBands()', () => {
   });
   test('has none for years', () => {
     expect(bands('year', '2020-01-01', '2026-12-27')).toEqual([]);
+  });
+});
+
+describe('nameAxisBands()', () => {
+  const names = (
+    interval: Interval,
+    start: string,
+    end: string,
+    room: number,
+  ): string[] =>
+    nameAxisBands(
+      makeAxisBands(split(interval, start, end), interval),
+      interval,
+      room,
+      measure,
+    );
+
+  test('names all months in full if every whole one has room', () => {
+    // The five days of December that come first have none.
+    expect(names('week', '2025-12-27', '2026-03-29', 6)).toEqual([
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+    ]);
+  });
+  test('names all months by their first letter otherwise', () => {
+    // February has 24 px between January and March with 26.6 px, for 24 px.
+    expect(names('week', '2025-12-27', '2026-03-29', 5.9)).toEqual([
+      '',
+      'J',
+      'F',
+      'M',
+    ]);
+  });
+  test('shortens each year on its own', () => {
+    expect(names('month', '2025-12-27', '2026-12-27', 25)).toEqual([
+      "'25",
+      '2026',
+    ]);
+  });
+  test('names nothing without room', () => {
+    expect(names('week', '2025-12-27', '2026-03-29', 1)).toEqual([
+      '',
+      '',
+      '',
+      '',
+    ]);
+  });
+});
+
+describe('addYearNames()', () => {
+  const names = (start: string, end: string, room: number): string[] => {
+    const weeks = split('week', start, end);
+    const months = makeAxisBands(weeks, 'week');
+    const years = makeAxisBands(weeks, 'week', 'year');
+    const plain = nameAxisBands(months, 'week', room, measure);
+    return addYearNames(plain, months, years, room, measure);
+  };
+
+  test('writes each year once', () => {
+    expect(names('2026-11-02', '2027-02-28', 20)).toEqual([
+      'Nov 2026',
+      'Dec',
+      'Jan 2027',
+      'Feb',
+    ]);
+  });
+  test('passes over a month without room for the year', () => {
+    expect(names('2026-10-19', '2026-12-27', 20)).toEqual([
+      'Oct',
+      'Nov 2026',
+      'Dec',
+    ]);
   });
 });
 
@@ -163,6 +239,22 @@ describe('drawCalendarAxis()', () => {
     const x = Number(box?.getAttribute('x'));
     expect(x).toBeGreaterThanOrEqual(50);
     expect(x + Number(box?.getAttribute('width'))).toBeLessThanOrEqual(310);
+  });
+
+  test('names the year of weeks and days', () => {
+    const draw = (interval: Interval, start: string, end: string): string => {
+      const svg = new Chartist.Svg('svg') as ChartSvg;
+      const chart = { svg, chartRect: { x1: 50, y1: 250, x2: 340, y2: 10 } };
+      drawCalendarAxis(chart, split(interval, start, end), interval);
+      return texts(svg).join(' ');
+    };
+    // Without week numbers, the years are below the months.
+    expect(draw('week', '2025-07-07', '2026-06-28')).toEqual(
+      'J A S O N D J F M A M J 2025 2026',
+    );
+    expect(draw('day', '2026-11-28', '2026-12-28')).toEqual(
+      '30 7 14 21 28 Nov Dec 2026',
+    );
   });
 
   test('keeps the name of the last period inside the chart', () => {

@@ -28,6 +28,7 @@ export class LedgerView extends TextFileView {
 
     this.currentFilePath = null;
     this.updateInterface = null;
+    this.contentEl.addClass('ledger-corners');
 
     this.textButton = this.addAction(
       'pencil',

@@ -3,9 +3,10 @@ import {
   linesValueRange,
   makeNetWorthData,
 } from '../balance-utils';
-import { Interval, makeIntervalPeriods } from '../date-utils';
+import { makeIntervalPeriods } from '../date-utils';
 import { TransactionCache } from '../parser';
 import { drawCalendarAxis } from './calendarAxis';
+import { ChartHeading, IntervalChoice } from './ChartHeading';
 import {
   addPeriodTargets,
   alignYAxisLabel,
@@ -13,6 +14,7 @@ import {
   ChartSvg,
   formatChartValue,
   formatExactValue,
+  lineWidth,
   makePeriodPoints,
   makePeriodSegment,
   NET_WORTH_CLASS,
@@ -22,7 +24,6 @@ import {
   useStableListener,
   useYAxisOffset,
 } from './chartInteraction';
-import { HeadingWithNote } from './SharedStyles';
 import type { ILineChartOptions } from 'chartist';
 import type { Moment } from 'moment';
 import React from 'react';
@@ -39,6 +40,7 @@ const Chart = styled.div<{ $selected: boolean }>`
 
   /* The x-axis may reach a little below the SVG boundary. */
   svg {
+    display: block;
     overflow: visible;
   }
 
@@ -94,19 +96,16 @@ export const NetWorthVisualization: React.FC<{
   dailyAccountBalanceMap: Map<string, Map<string, number>>;
   startDate: Moment;
   endDate: Moment;
-  interval: Interval;
+  intervalChoice: IntervalChoice;
   txCache: TransactionCache;
   currencySymbol: string;
   selectedSegment: ChartSegment | null;
   setSelectedSegment: (segment: ChartSegment | null) => void;
 }> = (props): JSX.Element => {
+  const { interval } = props.intervalChoice;
   // One point per calendar-aligned period, right above the period's label: the
   // net worth at its end.
-  const periods = makeIntervalPeriods(
-    props.interval,
-    props.startDate,
-    props.endDate,
-  );
+  const periods = makeIntervalPeriods(interval, props.startDate, props.endDate);
   const netWorthAccounts = React.useMemo(
     () => getNetWorthAccounts(props.txCache),
     [props.txCache],
@@ -146,7 +145,7 @@ export const NetWorthVisualization: React.FC<{
             index,
             periods[index],
             points[index].y ?? 0,
-            props.interval,
+            interval,
           ),
     );
 
@@ -154,7 +153,7 @@ export const NetWorthVisualization: React.FC<{
     created: (chart) => {
       yAxis.onCreated(chart);
       const drawAxis = (highlighted?: number): void =>
-        drawCalendarAxis(chart, periods, props.interval, highlighted);
+        drawCalendarAxis(chart, periods, interval, highlighted);
       drawAxis(selected);
       addPeriodTargets(
         chart,
@@ -197,6 +196,11 @@ export const NetWorthVisualization: React.FC<{
     },
     draw: (dpoint) => {
       if (alignYAxisLabel(dpoint)) return;
+      if (dpoint.type === 'line') {
+        const width = lineWidth(dpoint.chartRect, periods.length);
+        dpoint.element.attr({ style: `stroke-width: ${width}px` });
+        return;
+      }
       if (dpoint.type !== 'point') {
         return;
       }
@@ -212,10 +216,14 @@ export const NetWorthVisualization: React.FC<{
 
   return (
     <>
-      <HeadingWithNote>
+      <ChartHeading
+        startDate={props.startDate}
+        endDate={props.endDate}
+        choice={props.intervalChoice}
+        mark="point"
+      >
         <h2>Net Worth</h2>
-        <i>Assets minus liabilities</i>
-      </HeadingWithNote>
+      </ChartHeading>
 
       <Chart
         $selected={props.selectedSegment !== null}

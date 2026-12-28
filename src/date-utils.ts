@@ -13,6 +13,37 @@ export const dateRangeOptions: { id: DateRange; label: string }[] = [
   { id: 'custom', label: 'Custom' },
 ];
 
+export const intervalOptions: { id: Interval; label: string }[] = [
+  { id: 'day', label: 'Day' },
+  { id: 'week', label: 'Week' },
+  { id: 'month', label: 'Month' },
+  { id: 'quarter', label: 'Quarter' },
+  { id: 'year', label: 'Year' },
+];
+
+/** The least width of a bar, with the space beside it, in pixels. */
+const MIN_PERIOD_WIDTH = 4;
+
+/**
+ * isReadableInterval tells whether a chart of the given width can show the date
+ * range at an interval: with more than one bar or point, and with enough room
+ * for each of them.
+ */
+export const isReadableInterval = (
+  interval: Interval,
+  startDate: Moment,
+  endDate: Moment,
+  width: number,
+): boolean => {
+  const unit = interval === 'week' ? 'isoWeek' : interval;
+  const count =
+    endDate
+      .clone()
+      .startOf(unit)
+      .diff(startDate.clone().startOf(unit), interval) + 1;
+  return count > 1 && width / count >= MIN_PERIOD_WIDTH;
+};
+
 /**
  * chooseInterval selects a graph resolution which keeps the number of data
  * points reasonable for the provided date range. Months end after 18 months and

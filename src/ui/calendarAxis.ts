@@ -37,37 +37,94 @@ const yearName = (year: Moment): [string, string] => [
   year.format("'YY"),
 ];
 
+/** isNamedByMonth tells whether the bands of an axis are months, not years. */
+const isNamedByMonth = (interval: Interval): boolean =>
+  interval === 'day' || interval === 'week';
+
 /**
  * makeAxisBands groups the periods by month (days and weeks) or by year (months
- * and quarters). A month can begin in the middle of a week: its band then
- * begins at that day, part of the way through the week.
+ * and quarters), or by the given unit. A month can begin in the middle of a
+ * week: its band then begins at that day, part of the way through the week.
  */
 export const makeAxisBands = (
   periods: IntervalPeriod[],
   interval: Interval,
+  unit: 'month' | 'year' = isNamedByMonth(interval) ? 'month' : 'year',
 ): AxisBand[] => {
   if (interval === 'year') return [];
-  const byMonth = interval === 'day' || interval === 'week';
   const bands: AxisBand[] = [];
   let current: Moment | null = null;
   const begin = (date: Moment, from: number): void => {
-    if (current?.isSame(date, byMonth ? 'month' : 'year')) return;
+    if (current?.isSame(date, unit)) return;
     current = date;
     if (bands.length > 0) bands[bands.length - 1].to = from;
     bands.push({
-      names: byMonth ? monthName(date) : yearName(date),
+      names: unit === 'month' ? monthName(date) : yearName(date),
       from,
       to: periods.length,
     });
   };
   periods.forEach(({ start, end }, i) => {
     begin(start, i);
-    if (byMonth && !start.isSame(end, 'month')) {
+    if (!start.isSame(end, unit)) {
       const days = end.diff(start, 'days') + 1;
       begin(end, i + (days - end.date()) / days);
     }
   });
   return bands;
+};
+
+/**
+ * nameAxisBands returns the name to write for each band, or an empty one where
+ * there is no room. The months are all named in full or all by their first
+ * letter: in full if that fits every whole month. Only the parts of a month at
+ * both ends of the date range can be too narrow then.
+ */
+export const nameAxisBands = (
+  bands: AxisBand[],
+  interval: Interval,
+  room: number,
+  measure: Measure,
+): string[] => {
+  const widths = bands.map(({ from, to }) => (to - from) * room);
+  const fits = (name: string, i: number): boolean =>
+    measure(name) + SHORT_LABEL_SPACE <= widths[i];
+  if (!isNamedByMonth(interval)) {
+    return bands.map(({ names }, i) => names.find((n) => fits(n, i)) ?? '');
+  }
+  // The shortest month is still longer than this part of the longest.
+  const whole = 0.7 * Math.max(...widths);
+  const allFit = bands.every(
+    ({ names }, i) => widths[i] < whole || fits(names[0], i),
+  );
+  const form = allFit ? 0 : 1;
+  return bands.map(({ names }, i) => (fits(names[form], i) ? names[form] : ''));
+};
+
+/**
+ * addYearNames writes each year once, behind the name of its first month with
+ * room for it, e.g. "Nov 2026", "Dec", "Jan 2027".
+ */
+export const addYearNames = (
+  names: string[],
+  months: AxisBand[],
+  years: AxisBand[],
+  room: number,
+  measure: Measure,
+): string[] => {
+  const named = [...names];
+  years.forEach((year) => {
+    const withYear = (i: number): string => `${names[i]} ${year.names[0]}`;
+    const first = months.findIndex(
+      ({ from, to }, i) =>
+        from >= year.from &&
+        from < year.to &&
+        names[i] !== '' &&
+        measure(withYear(i)) + SHORT_LABEL_SPACE <= (to - from) * room,
+    );
+    if (first >= 0) named[first] = withYear(first);
+  });
+  return named;
 };
 
 /** The labels of the periods, and what they count where they do not say it. */
@@ -166,7 +223,8 @@ export const formatAxisPeriod = (
 /**
  * drawCalendarAxis draws the x-axis of a finished chart whose periods are
  * equally wide: their labels, the months or years they belong to, and lines
- * where those begin. The `highlighted` period is named exactly, on top of the
+ * where those begin. Months without labels above them have their years below;
+ * otherwise the year is part of a month's name. The `highlighted` period is named exactly, on top of the
  * labels around it. Drawing it again replaces the axis.
  */
 export const drawCalendarAxis = (
@@ -224,7 +282,7 @@ export const drawCalendarAxis = (
     highlight.elem('path', { d: shape }, 'ledger-chart-period');
     highlight.elem(
       'rect',
-      { x: box.from, y: bottom + 4, width, height: 20, rx: 5 },
+      { x: box.from, y: bottom + 4, width, height: 20, rx: 4 },
       'ledger-chart-period',
     );
     (highlight as ChartSvg).getNode().append(text);
@@ -247,21 +305,39 @@ export const drawCalendarAxis = (
     addText(axisLabels.unit, left - 8, labelRow, 'end');
   }
 
-  bands.forEach(({ names, from, to }, i) => {
+  const years = isNamedByMonth(interval)
+    ? makeAxisBands(periods, interval, 'year')
+    : [];
+  let names = nameAxisBands(bands, interval, room, measure);
+  if (axisLabels) names = addYearNames(names, bands, years, room, measure);
+  bands.forEach(({ from, to }, i) => {
     const x1 = left + from * room;
     const x2 = left + to * room;
     if (i > 0) {
-      // Inside a week, the line only marks the axis, below the week's label.
-      const inside = from % 1 !== 0;
+      // Most months begin inside a week. The line only marks the axis then,
+      // below the week's label, and so it does for the others.
+      const inside = interval === 'week';
       const y1 = inside ? (axisLabels ? bottom + 23 : bottom) : top;
       axis.elem('line', { x1, y1, x2: x1, y2: bandRow + 3 });
     }
-    const name = names.find((n) => measure(n) + SHORT_LABEL_SPACE <= x2 - x1);
+    const name = names[i];
     const center = (x1 + x2) / 2;
     if (name && (axisLabels || isFree(center, measure(name)))) {
       addText(name, center, bandRow);
     }
   });
+  if (!axisLabels) {
+    const yearNames = nameAxisBands(years, 'month', room, measure);
+    years.forEach(({ from, to }, i) => {
+      const x1 = left + from * room;
+      if (i > 0) {
+        axis.elem('line', { x1, y1: bottom, x2: x1, y2: bottom + 37 });
+      }
+      if (yearNames[i]) {
+        addText(yearNames[i], left + ((from + to) / 2) * room, bottom + 34);
+      }
+    });
+  }
   // On top of the lines.
   axis.append(highlight);
   probe.remove();

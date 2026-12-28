@@ -24,6 +24,8 @@ const ListContainer = styled.div<{ mobile: boolean }>`
   ${(props) =>
     props.mobile &&
     css`
+      margin-bottom: var(--size-4-2);
+
       /* Larger tap targets so accounts are easier to select on mobile. */
       .ledger-account-name {
         padding-top: 10px;
@@ -42,7 +44,7 @@ const ListContainer = styled.div<{ mobile: boolean }>`
       .ledger-account-expander {
         margin-right: 6px;
         font-size: 1.4em;
-        border-radius: 4px;
+        border-radius: var(--radius-s);
         background-color: var(--background-secondary);
       }
 
@@ -99,7 +101,7 @@ const SelectionLine = styled.div`
   min-height: 26px;
   margin-bottom: 6px;
   padding: 3px 6px 3px 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-s);
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 
@@ -144,7 +146,7 @@ const AccountName = styled.span`
   gap: 8px;
   margin-bottom: 2px;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-s);
   cursor: pointer;
 
   /*
@@ -198,7 +200,7 @@ const AccountName = styled.span`
     min-width: 17px;
     margin-left: 8px;
     padding: 0 5px;
-    border-radius: 10px;
+    border-radius: var(--radius-s);
     background-color: var(--interactive-accent);
     color: var(--text-on-accent);
     font-size: 11.5px;

@@ -36,7 +36,7 @@ const TagPillStyle = styled.span`
   color: var(--text-muted);
   background: var(--background-secondary-alt);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
+  border-radius: var(--radius-s);
   white-space: nowrap;
   vertical-align: middle;
   font-weight: normal;
@@ -84,7 +84,7 @@ const TagPillStyle = styled.span`
     flex-shrink: 0;
     margin-left: 1px;
     padding: 0 2px;
-    border-radius: 8px;
+    border-radius: var(--radius-s);
     cursor: pointer;
     opacity: 0.8;
   }
@@ -100,7 +100,7 @@ const TagPillStyle = styled.span`
 `;
 
 /**
- * TagPill renders a tag as a small rounded grey pill, prefixed with a tag icon.
+ * TagPill renders a tag as a small grey pill, prefixed with a tag icon.
  * When onClick is provided it behaves as a button (e.g. to filter by the tag),
  * and when onRemove is provided it shows an "×" to remove the tag.
  */
@@ -180,7 +180,7 @@ const TagSelectStyle = styled.div`
     padding: 8px;
     background: var(--background-primary);
     border: 1px solid var(--background-modifier-border);
-    border-radius: 6px;
+    border-radius: var(--radius-m);
   }
 
   .ledger-tag-input {
@@ -199,7 +199,7 @@ const TagSelectStyle = styled.div`
     align-items: center;
     gap: 4px;
     padding: 3px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-s);
     cursor: pointer;
   }
 

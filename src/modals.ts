@@ -16,12 +16,20 @@ import ReactDOM from 'react-dom';
 
 export type Operation = 'new' | 'clone' | 'modify';
 
+/** LedgerModal is a dialog with the corners of the plugin (see styles.css). */
+abstract class LedgerModal extends Modal {
+  constructor(app: App) {
+    super(app);
+    this.modalEl.addClass('ledger-corners');
+  }
+}
+
 /**
  * ConfirmModal presents a simple confirmation dialog with a cancel and a
  * confirm button. The provided callback is only invoked if the user clicks the
  * confirm button.
  */
-export class ConfirmModal extends Modal {
+export class ConfirmModal extends LedgerModal {
   private readonly titleText: string;
   private readonly bodyText: string;
   private readonly confirmText: string;
@@ -84,7 +92,7 @@ export class ConfirmModal extends Modal {
  * StartOwnLedgerModal offers the two ways to replace the example ledger with
  * one's own: start from scratch, or paste a ledger one already has.
  */
-export class StartOwnLedgerModal extends Modal {
+export class StartOwnLedgerModal extends LedgerModal {
   private readonly onChoose: (choice: OwnLedgerStart) => void;
 
   constructor(app: App, onChoose: (choice: OwnLedgerStart) => void) {
@@ -127,7 +135,7 @@ export type RenamePrefixChoice = 'rename' | 'setting' | 'cancel';
  * whether to rename the accounts in the ledger file. onChoose is called once
  * the dialog has closed; closing it without a choice cancels the change.
  */
-export class RenamePrefixModal extends Modal {
+export class RenamePrefixModal extends LedgerModal {
   private readonly oldPrefix: string;
   private readonly newPrefix: string;
   private readonly preview: { count: number; merges: boolean };
@@ -203,7 +211,7 @@ export class RenamePrefixModal extends Modal {
  * schedule advances to its next regular occurrence; the chosen date only affects
  * the transaction that is written when adding.
  */
-export class RecurringAcceptModal extends Modal {
+export class RecurringAcceptModal extends LedgerModal {
   private readonly payee: string;
   private readonly total: string;
   private readonly defaultDate: string;
@@ -275,7 +283,7 @@ export class RecurringAcceptModal extends Modal {
   };
 }
 
-export class AddExpenseModal extends Modal {
+export class AddExpenseModal extends LedgerModal {
   private readonly plugin: LedgerPlugin;
   private readonly updater: LedgerModifier;
   private readonly operation: Operation;

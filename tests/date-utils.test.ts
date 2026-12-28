@@ -3,6 +3,8 @@ import {
   chooseInterval,
   formatDateRangeLabel,
   formatDayRange,
+  intervalOptions,
+  isReadableInterval,
   makeIntervalPeriods,
   resolveDateRange,
 } from '../src/date-utils';
@@ -45,6 +47,43 @@ describe('chooseInterval()', () => {
     expect(chooseInterval(moment(start), moment('2026-12-27'))).toEqual(
       interval,
     );
+  });
+});
+
+describe('isReadableInterval()', () => {
+  const readable = (start: string, end: string, width: number): string[] =>
+    intervalOptions
+      .map(({ id }) => id)
+      .filter((id) => isReadableInterval(id, moment(start), moment(end), width));
+
+  test('leaves out intervals with too many bars for the width', () => {
+    expect(readable('2025-12-27', '2026-12-27', 300)).toEqual([
+      'week',
+      'month',
+      'quarter',
+      'year',
+    ]);
+    expect(readable('2014-12-01', '2026-12-27', 300)).toEqual([
+      'quarter',
+      'year',
+    ]);
+    expect(readable('2025-12-27', '2026-12-27', 1500)).toContain('day');
+  });
+  test('leaves out intervals with a single bar', () => {
+    expect(readable('2026-06-02', '2026-06-28', 300)).toEqual(['day', 'week']);
+    expect(readable('2026-06-02', '2026-06-02', 300)).toEqual([]);
+  });
+  test('counts the calendar periods, not the time between the dates', () => {
+    // A Sunday and the Monday after it are in two weeks, but in one month.
+    expect(readable('2026-06-07', '2026-06-08', 300)).toEqual(['day', 'week']);
+  });
+  test('counts as many periods as makeIntervalPeriods() makes', () => {
+    const [start, end] = [moment('2024-02-15'), moment('2026-11-03')];
+    intervalOptions.forEach(({ id }) => {
+      const count = makeIntervalPeriods(id, start, end).length;
+      expect(isReadableInterval(id, start, end, 4 * count)).toBe(true);
+      expect(isReadableInterval(id, start, end, 4 * count - 1)).toBe(false);
+    });
   });
 });
 

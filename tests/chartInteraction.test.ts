@@ -9,8 +9,10 @@ import {
   formatSegmentLabel,
   getAxisRange,
   labelsFit,
+  lineWidth,
   makePeriodPoints,
   makePeriodSegment,
+  pointSize,
   spreadLabels,
   widestAxisLabels,
 } from '../src/ui/chartInteraction';
@@ -113,6 +115,31 @@ describe('makePeriodPoints()', () => {
       { x: 1.5, y: 0 },
       { x: 2.5, y: 5 },
     ]);
+  });
+});
+
+describe('pointSize() and lineWidth()', () => {
+  const rect = (width: number): Parameters<typeof pointSize>[0] => ({
+    x1: 50,
+    x2: 50 + width,
+    y1: 250,
+    y2: 15,
+  });
+
+  test('are largest where the points have room', () => {
+    expect(pointSize(rect(770), 31)).toBe(10);
+    expect(lineWidth(rect(770), 31)).toBe(4);
+    expect(pointSize(rect(290), 13)).toBe(10);
+  });
+  test('keep the points of a month on a phone apart and off the line', () => {
+    const size = pointSize(rect(290), 31);
+    expect(size).toBeGreaterThan(6.5);
+    expect(size).toBeLessThan(290 / 31);
+    expect(lineWidth(rect(290), 31)).toBe(size / 2);
+  });
+  test('do not get smaller without end', () => {
+    expect(pointSize(rect(290), 70)).toBe(5);
+    expect(lineWidth(rect(290), 70)).toBe(2.5);
   });
 });
 

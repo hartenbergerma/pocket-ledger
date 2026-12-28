@@ -161,6 +161,7 @@ export interface ChartBarDraw extends ChartDrawBase {
 /** A line being drawn through the points of a series. */
 export interface ChartLineDraw extends ChartDrawBase {
   type: 'line';
+  chartRect: ChartRect;
 }
 
 /** Everything else Chartist draws, which the charts leave alone. */
@@ -525,7 +526,11 @@ export const makePeriodPoints = (
 
 /** pointSize makes the points of a line smaller where there are many. */
 export const pointSize = (rect: ChartRect, count: number): number =>
-  Math.max(5, Math.min(10, (0.55 * (rect.x2 - rect.x1)) / count));
+  Math.max(5, Math.min(10, (0.75 * (rect.x2 - rect.x1)) / count));
+
+/** lineWidth makes a line thinner too where its points would hardly show. */
+export const lineWidth = (rect: ChartRect, count: number): number =>
+  Math.min(4, pointSize(rect, count) / 2);
 
 /** What a click on the bars or points of a period does. */
 export interface PeriodTarget {

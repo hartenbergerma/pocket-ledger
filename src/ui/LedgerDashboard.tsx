@@ -22,6 +22,7 @@ import { ISettings } from '../settings';
 import { toggleSearchToken, untypedAccounts } from '../transaction-utils';
 import { AccountsList } from './AccountsList';
 import { AccountVisualization } from './AccountVisualization';
+import { IntervalChoice } from './ChartHeading';
 import { ChartSegment } from './chartInteraction';
 import { DateRangeSelector } from './DateRangeSelector';
 import {
@@ -37,7 +38,7 @@ import {
   FlexContainer,
   FlexMainContent,
   FlexShrink,
-  HeadingWithNote,
+  SectionHeading,
 } from './SharedStyles';
 import { TransactionList } from './TransactionList';
 import { TransactionToolbar } from './TransactionToolbar';
@@ -54,7 +55,7 @@ const FlexSidebar = styled(FlexShrink)`
   margin-right: 16px;
   padding: 8px 12px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border-radius: var(--radius-m);
   background: var(--background-secondary);
 `;
 
@@ -148,13 +149,6 @@ const UntypedAccountsPanel: React.FC<{
 const ChartPlaceholder = (): JSX.Element => (
   <div className="ledger-chart-placeholder">Your chart appears here</div>
 );
-
-/** The heading right below the toolbar that belongs to the section. */
-const SectionHeading = styled(HeadingWithNote)`
-  h2 {
-    margin-top: 12px;
-  }
-`;
 
 /**
  * TransactionsHeading names the days the transaction list covers: those of the
@@ -260,9 +254,11 @@ const useDateRange = (
   setCustomDates: (start: Moment, end: Moment) => void;
   startDate: Moment;
   endDate: Moment;
-  interval: Interval;
+  intervalChoice: IntervalChoice;
 } => {
-  const [dateRange, setDateRange] = React.useState<DateRange>(initialRange);
+  const [dateRange, setRange] = React.useState<DateRange>(initialRange);
+  // Another interval than the suggested one, until the time frame changes.
+  const [chosen, setChosen] = React.useState<Interval | null>(null);
   // Whole days, like resolveDateRange produces: a time of day would shift the
   // first chart point off the plot edge.
   const [customStartDate, setCustomStartDate] = React.useState<Moment>(() =>
@@ -272,13 +268,23 @@ const useDateRange = (
     window.moment().startOf('day'),
   );
 
-  const setCustomDates = React.useCallback((start: Moment, end: Moment) => {
-    setCustomStartDate(start);
-    setCustomEndDate(end);
-    setDateRange('custom');
+  const setDateRange = React.useCallback((range: DateRange) => {
+    setChosen(null);
+    setRange(range);
   }, []);
 
-  const { startDate, endDate, interval } = React.useMemo(() => {
+  const setCustomDates = React.useCallback((start: Moment, end: Moment) => {
+    setChosen(null);
+    setCustomStartDate(start);
+    setCustomEndDate(end);
+    setRange('custom');
+  }, []);
+
+  const {
+    startDate,
+    endDate,
+    interval: suggested,
+  } = React.useMemo(() => {
     if (dateRange === 'custom') {
       return {
         startDate: customStartDate,
@@ -297,8 +303,36 @@ const useDateRange = (
     setCustomDates,
     startDate,
     endDate,
-    interval,
+    intervalChoice: {
+      interval: chosen ?? suggested,
+      suggested,
+      onChange: (interval) =>
+        setChosen(interval === suggested ? null : interval),
+    },
   };
+};
+
+/**
+ * useSelectedSegment holds the selected bar or point of the chart. It is one of
+ * the periods of that very chart, so it is dropped as soon as anything in
+ * `scope` changes: a chart must never be drawn with the segment of another one.
+ */
+const useSelectedSegment = (
+  ...scope: unknown[]
+): [ChartSegment | null, (segment: ChartSegment | null) => void] => {
+  const [selected, setSelected] = React.useState<{
+    segment: ChartSegment;
+    scope: unknown[];
+  } | null>(null);
+  const isCurrent = selected?.scope.every((value, i) => value === scope[i]);
+  // Otherwise it would be back once the scope is the same again.
+  React.useEffect(() => {
+    if (!isCurrent) setSelected(null);
+  }, [isCurrent]);
+  return [
+    selected && isCurrent ? selected.segment : null,
+    (segment) => setSelected(segment && { segment, scope }),
+  ];
 };
 
 const MobileStyles = styled.div`
@@ -311,10 +345,10 @@ const MobileStyles = styled.div`
     align-items: stretch;
     box-sizing: border-box;
     width: 100%;
-    margin: 8px 0;
+    margin: 0 0 var(--size-4-2);
     overflow: hidden;
     border: 1px solid transparent;
-    border-radius: var(--button-radius);
+    border-radius: var(--radius-m);
     background: var(--interactive-normal);
   }
 
@@ -325,7 +359,7 @@ const MobileStyles = styled.div`
   /* The doubled selector outranks Obsidian's own mobile button styles. */
   && .ledger-mobile-account-toggle button {
     height: auto;
-    min-height: 44px;
+    min-height: 42px;
     margin: 0;
     border: none;
     border-radius: 0;
@@ -396,7 +430,7 @@ const MobileDashboard: React.FC<{
     setCustomDates,
     startDate,
     endDate,
-    interval,
+    intervalChoice,
   } = useDateRange(props.txCache, 'month');
   const [selection, setSelection] =
     React.useState<AccountSelection>(NET_WORTH_ONLY);
@@ -406,15 +440,12 @@ const MobileDashboard: React.FC<{
   const [search, setSearch] = React.useState('');
   const toggleToken = (token: string): void =>
     setSearch((q) => toggleSearchToken(q, token));
-  const [selectedSegment, setSelectedSegment] =
-    React.useState<ChartSegment | null>(null);
-
-  // A selected chart segment refers to a specific point/bar, so it stops being
-  // meaningful once the date window (including live edits to a custom range) or
-  // the set of accounts changes.
-  React.useEffect(() => {
-    setSelectedSegment(null);
-  }, [dateRange, startDate, endDate, selection]);
+  const [selectedSegment, setSelectedSegment] = useSelectedSegment(
+    startDate,
+    endDate,
+    intervalChoice.interval,
+    selection,
+  );
 
   return (
     <MobileStyles>
@@ -475,7 +506,7 @@ const MobileDashboard: React.FC<{
           dailyAccountBalanceMap={dailyAccountBalanceMap}
           startDate={startDate}
           endDate={endDate}
-          interval={interval}
+          intervalChoice={intervalChoice}
           txCache={props.txCache}
           currencySymbol={props.settings.currencySymbol}
           selectedSegment={selectedSegment}
@@ -488,7 +519,7 @@ const MobileDashboard: React.FC<{
           selection={selection}
           startDate={startDate}
           endDate={endDate}
-          interval={interval}
+          intervalChoice={intervalChoice}
           currencySymbol={props.settings.currencySymbol}
           accountNameSegments={props.settings.accountNameSegments}
           selectedSegment={selectedSegment}
@@ -556,7 +587,7 @@ const DesktopDashboard: React.FC<{
     setCustomDates,
     startDate,
     endDate,
-    interval,
+    intervalChoice,
   } = useDateRange(props.txCache, 'month');
   const [selection, setSelection] =
     React.useState<AccountSelection>(NET_WORTH_ONLY);
@@ -565,15 +596,12 @@ const DesktopDashboard: React.FC<{
   const [search, setSearch] = React.useState('');
   const toggleToken = (token: string): void =>
     setSearch((q) => toggleSearchToken(q, token));
-  const [selectedSegment, setSelectedSegment] =
-    React.useState<ChartSegment | null>(null);
-
-  // A selected chart segment refers to a specific point/bar, so it stops being
-  // meaningful once the date window (including live edits to a custom range) or
-  // the set of accounts changes.
-  React.useEffect(() => {
-    setSelectedSegment(null);
-  }, [dateRange, startDate, endDate, selection]);
+  const [selectedSegment, setSelectedSegment] = useSelectedSegment(
+    startDate,
+    endDate,
+    intervalChoice.interval,
+    selection,
+  );
 
   // The accounts list is a side panel; everything else sits in the main
   // column in the same order as on mobile, starting with the time frame
@@ -609,7 +637,7 @@ const DesktopDashboard: React.FC<{
               dailyAccountBalanceMap={dailyAccountBalanceMap}
               startDate={startDate}
               endDate={endDate}
-              interval={interval}
+              intervalChoice={intervalChoice}
               txCache={props.txCache}
               currencySymbol={props.settings.currencySymbol}
               selectedSegment={selectedSegment}
@@ -622,7 +650,7 @@ const DesktopDashboard: React.FC<{
               selection={selection}
               startDate={startDate}
               endDate={endDate}
-              interval={interval}
+              intervalChoice={intervalChoice}
               currencySymbol={props.settings.currencySymbol}
               accountNameSegments={props.settings.accountNameSegments}
               selectedSegment={selectedSegment}

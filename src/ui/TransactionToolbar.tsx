@@ -29,10 +29,10 @@ const ToolbarStyle = styled.div`
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  /* No space below: it belongs to the heading there. */
-  margin: 4px 0 0;
+  /* It begins the section with the lists, which it belongs to. */
+  margin: var(--size-4-6) 0 var(--size-4-2);
 
-  /* Round icon buttons, shared by the search and add controls. */
+  /* Square icon buttons, shared by the search and add controls. */
   .ledger-icon-button {
     display: inline-flex;
     align-items: center;
@@ -41,7 +41,7 @@ const ToolbarStyle = styled.div`
     height: 32px;
     padding: 0;
     margin: 0;
-    border-radius: 50%;
+    border-radius: var(--radius-m);
     flex-shrink: 0;
     -webkit-appearance: none;
     appearance: none;
@@ -74,7 +74,7 @@ const ToolbarStyle = styled.div`
     flex: 0 0 auto;
   }
 
-  /* As high as the round buttons, so that it is level with the add button. */
+  /* As high as the icon buttons, so that it is level with the add button. */
   .ledger-search-bar {
     display: flex;
     flex: 1 1 auto;
@@ -86,7 +86,7 @@ const ToolbarStyle = styled.div`
     padding: 0 8px;
     background: var(--background-modifier-form-field);
     border: 1px solid var(--background-modifier-border);
-    border-radius: 6px;
+    border-radius: var(--radius-m);
   }
 
   .ledger-search-bar svg {
@@ -159,7 +159,7 @@ const ToolbarStyle = styled.div`
     margin: 0 0 0 auto;
   }
 
-  /* Larger, easier touch targets for the round buttons on mobile. */
+  /* Larger, easier touch targets for the icon buttons on mobile. */
   &.ledger-toolbar-mobile .ledger-icon-button {
     width: 40px;
     height: 40px;
@@ -249,7 +249,7 @@ const SearchControl: React.FC<{
 };
 
 /**
- * AddButton renders a round button that opens the "Add to Ledger" form. It uses
+ * AddButton renders an icon button that opens the "Add to Ledger" form. It uses
  * the same "ledger" icon as the ribbon button in the Obsidian sidebar.
  */
 const AddButton: React.FC<{ onClick: () => void }> = ({
@@ -277,7 +277,7 @@ const AddButton: React.FC<{ onClick: () => void }> = ({
 
 /**
  * TransactionToolbar renders the controls above the transaction and recurring
- * lists: a round search/filter button on the left and a round "Add to Ledger" button on the
+ * lists: a search/filter button on the left and an "Add to Ledger" button on the
  * right. The search bar and the tag filter open when the button is pressed or
  * whenever the search holds something (e.g. after clicking a tag pill on a
  * card). The search is the only filter: clicking a filter pill adds or
