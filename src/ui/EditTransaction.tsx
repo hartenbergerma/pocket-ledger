@@ -80,8 +80,10 @@ import { TextSuggest } from './TextSuggest';
 import { InfoIcon, TimedNote } from './TimedNote';
 import {
   ensureVisible,
+  keyboardButtonShown,
   keyboardOpen,
   onVisibleAreaChange,
+  revealOnFocus,
   showAboveKeyboard,
 } from './viewport';
 import { Field, FieldArray, Form, Formik, FormikProps } from 'formik';
@@ -832,17 +834,17 @@ export const EditTransaction: React.FC<{
           : 0;
       ensureVisible(target, reserve);
     };
-    const onFocusIn = (): void => {
-      // Once now and once more after the keyboard has finished opening.
-      window.setTimeout(reveal, 60);
-      window.setTimeout(reveal, 400);
-    };
-    root.addEventListener('focusin', onFocusIn);
-    const stop = onVisibleAreaChange(reveal);
-    return () => {
-      root.removeEventListener('focusin', onFocusIn);
-      stop();
-    };
+    return revealOnFocus(root, reveal);
+  }, []);
+
+  // Whether the buttons make room for the "x" that Obsidian's iPhone app shows
+  // above the keyboard.
+  const [besideKeyboardButton, setBesideKeyboardButton] =
+    React.useState(keyboardButtonShown);
+  React.useEffect(() => {
+    const update = (): void => setBesideKeyboardButton(keyboardButtonShown());
+    update();
+    return onVisibleAreaChange(update);
   }, []);
 
   /* ----- Autofill ----- */
@@ -1830,7 +1832,11 @@ export const EditTransaction: React.FC<{
               ) : null}
 
               {/* Row 5: buttons. */}
-              <div className="ledger-form-actions">
+              <div
+                className={`ledger-form-actions${
+                  besideKeyboardButton ? ' is-beside-keyboard-button' : ''
+                }`}
+              >
                 {deleteButton}
                 <span className="ledger-grow" />
                 {wide ? (

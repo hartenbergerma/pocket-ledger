@@ -944,6 +944,13 @@ Add window, in a dashboard card and in a narrow sidebar.
   border: none;
   background: transparent;
   box-shadow: none;
+/* Room for the "x" that Obsidian's iPhone app draws over the page, above the
+   right end of the keyboard (see keyboardButtonShown in src/ui/viewport.ts).
+   Obsidian sets --native-button-size to the size of its buttons. */
+.ledger-form .ledger-form-actions.is-beside-keyboard-button {
+  padding-right: calc(var(--native-button-size, 44px) + var(--size-4-3));
+}
+
   color: var(--text-error);
 }
 

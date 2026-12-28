@@ -1,4 +1,5 @@
 import { TagFilter } from './Tag';
+import { ensureVisible, keyboardOpen, revealOnFocus } from './viewport';
 import { Platform, setIcon } from 'obsidian';
 import React from 'react';
 import styled from 'styled-components';
@@ -170,6 +171,10 @@ const ToolbarStyle = styled.div`
   }
 `;
 
+// The room kept below the search bar while the keyboard is up, so that the
+// first results show as well.
+const RESULTS_ROOM = 200;
+
 const SearchControl: React.FC<{
   open: boolean;
   onOpen: () => void;
@@ -302,6 +307,21 @@ export const TransactionToolbar: React.FC<{
     }
   }, [isEmpty]);
 
+  // Keep the search bar above the on-screen keyboard while typing in it.
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) {
+      return;
+    }
+    return revealOnFocus(root, () => {
+      const bar = root.querySelector<HTMLElement>('.ledger-search-bar');
+      if (bar?.contains(activeDocument.activeElement) && keyboardOpen()) {
+        ensureVisible(bar, RESULTS_ROOM);
+      }
+    });
+  }, []);
+
   const className = [
     'ledger-tx-toolbar',
     Platform.isMobile ? 'ledger-toolbar-mobile' : '',
@@ -320,7 +340,7 @@ export const TransactionToolbar: React.FC<{
   };
 
   return (
-    <ToolbarStyle className={className}>
+    <ToolbarStyle ref={rootRef} className={className}>
       <div className="ledger-toolbar-main">
         <SearchControl
           open={open}

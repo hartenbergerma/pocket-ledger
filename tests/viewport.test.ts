@@ -1,4 +1,9 @@
-import { showAboveKeyboard } from '../src/ui/viewport';
+import {
+  ensureVisible,
+  keyboardButtonShown,
+  revealOnFocus,
+  showAboveKeyboard,
+} from '../src/ui/viewport';
 
 /**
  * A list that scrolls inside a 400px tall area (the space above the
@@ -94,5 +99,80 @@ describe('showAboveKeyboard()', () => {
     showAboveKeyboard(card, field);
     expect(card.getBoundingClientRect().bottom).toEqual(392);
     expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('ensureVisible()', () => {
+  test('moves a covered field up and leaves the reserve below it', () => {
+    const { field } = setup({
+      scrollTop: 1000,
+      cardTop: 300,
+      cardHeight: 300,
+      fieldTop: 380,
+    });
+    ensureVisible(field, 200);
+    expect(field.getBoundingClientRect().bottom).toEqual(400 - 200 - 8);
+  });
+
+  test('leaves a field alone that has the reserve below it', () => {
+    const { field, scrollTop } = setup({
+      scrollTop: 1000,
+      cardTop: 50,
+      cardHeight: 300,
+      fieldTop: 100,
+    });
+    ensureVisible(field, 200);
+    expect(scrollTop()).toEqual(1000);
+  });
+});
+
+const setKeyboard = (height: number): void =>
+  document.documentElement.style.setProperty(
+    '--keyboard-height',
+    `${height}px`,
+  );
+
+describe('keyboardButtonShown()', () => {
+  afterEach(() => {
+    setKeyboard(0);
+    document.body.className = '';
+  });
+
+  test.each([
+    ['is-phone has-native-chrome', 336, true],
+    ['is-phone has-native-chrome', 0, false],
+    ['is-phone', 336, false],
+    ['is-phone is-android has-native-chrome', 336, false],
+  ])('%s with a %dpx keyboard: %s', (classes, height, shown) => {
+    document.body.className = classes;
+    setKeyboard(height);
+    expect(keyboardButtonShown()).toEqual(shown);
+  });
+});
+
+describe('revealOnFocus()', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test('reveals on focus and on resize until it is stopped', () => {
+    const root = document.createElement('div');
+    const input = document.createElement('input');
+    root.appendChild(input);
+    document.body.appendChild(root);
+    const reveal = jest.fn();
+    const stop = revealOnFocus(root, reveal);
+
+    input.focus();
+    jest.advanceTimersByTime(400);
+    expect(reveal).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('resize'));
+    expect(reveal).toHaveBeenCalledTimes(3);
+
+    input.blur();
+    input.focus();
+    stop();
+    jest.advanceTimersByTime(400);
+    window.dispatchEvent(new Event('resize'));
+    expect(reveal).toHaveBeenCalledTimes(3);
   });
 });

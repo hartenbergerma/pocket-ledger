@@ -67,6 +67,23 @@ export const keyboardOpen = (): boolean =>
   keyboardHeight() > 0 || visibleBounds().bottom < fullHeight() - 50;
 
 /**
+ * keyboardButtonShown reports whether Obsidian shows its "x" (which closes the
+ * keyboard) above the right end of the on-screen keyboard, where it would cover
+ * a button of ours. The iPhone app draws it over the page since 1.16: it is no
+ * element of the page and its position is not published, so whether it covers
+ * something cannot be measured. It comes with the app's native interface,
+ * which the body's class tells. Android shows it only while a note is edited.
+ */
+export const keyboardButtonShown = (): boolean => {
+  const { classList } = activeDocument.body;
+  return (
+    classList.contains('has-native-chrome') &&
+    !classList.contains('is-android') &&
+    keyboardOpen()
+  );
+};
+
+/**
  * TOUR_CARD_MOVED is sent to the document whenever the tour's card (see
  * Tour.tsx) appears, moves or goes, so that suggestion lists can keep clear
  * of it.
@@ -205,5 +222,37 @@ export const onVisibleAreaChange = (cb: () => void): (() => void) => {
     vv?.removeEventListener('resize', cb);
     vv?.removeEventListener('scroll', cb);
     observer?.disconnect();
+  };
+};
+
+/**
+ * revealOnFocus calls `reveal`, which scrolls the focused field into view,
+ * whenever a field inside `root` gets focus and whenever the visible area
+ * changes (see onVisibleAreaChange). `reveal` checks itself whether the field
+ * it is for has the focus. Returns a cleanup function.
+ */
+export const revealOnFocus = (
+  root: HTMLElement,
+  reveal: () => void,
+): (() => void) => {
+  const timers = new Set<number>();
+  const revealIn = (ms: number): void => {
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      reveal();
+    }, ms);
+    timers.add(timer);
+  };
+  const onFocusIn = (): void => {
+    // Once now and once more after the keyboard has finished opening.
+    revealIn(60);
+    revealIn(400);
+  };
+  root.addEventListener('focusin', onFocusIn);
+  const stop = onVisibleAreaChange(reveal);
+  return () => {
+    root.removeEventListener('focusin', onFocusIn);
+    timers.forEach((timer) => window.clearTimeout(timer));
+    stop();
   };
 };
