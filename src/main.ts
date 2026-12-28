@@ -14,6 +14,7 @@ import { exampleLedger } from './example-ledger';
 import { getTransactionCache, LedgerModifier } from './file-interface';
 import { tidyPrefix } from './form-utils';
 import { billIcon } from './graphics';
+import { LedgerLinks } from './ledger-links';
 import { LedgerView, LedgerViewType } from './ledgerview';
 import { RenamePrefixChoice, RenamePrefixModal } from './modals';
 import type { TransactionCache } from './parser';
@@ -88,12 +89,27 @@ export default class LedgerPlugin extends Plugin {
 
   private renameQueue: Promise<void> = Promise.resolve();
 
+  // @ts-ignore  - Not initialized in the constructor due to how Obsidian
+  // plugins are initialized.
+  private ledgerLinks: LedgerLinks;
+
   public async onload(): Promise<void> {
     this.txCacheSubscriptions = [];
 
     await this.loadSettings();
     this.addSettingTab(new SettingsTab(this));
     this.tutorial = new Tutorial(this);
+
+    this.ledgerLinks = new LedgerLinks(
+      this.app,
+      () => this.settings.ledgerFile,
+    );
+    this.register(() => this.ledgerLinks.remove());
+    this.registerEvent(
+      this.app.metadataCache.on('resolve', (file: TFile) => {
+        this.ledgerLinks.onResolve(file);
+      }),
+    );
 
     addIcon(ADD_ICON, billIcon);
     this.sidebarButtons = {
@@ -318,6 +334,10 @@ export default class LedgerPlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       void this.updateTransactionCache();
+      // Before the layout is ready, this event fires for every existing file.
+      this.registerEvent(
+        this.app.vault.on('create', () => this.ledgerLinks.onCreate()),
+      );
       // The ledger file opens as the dashboard by default. A restored session
       // can bring it back as raw Markdown instead (e.g. it was left in edit
       // mode when Obsidian closed), and no file-open event fires for views
@@ -573,6 +593,12 @@ export default class LedgerPlugin extends Plugin {
    * be replaced. Subscriptions will be notified with the new txCache.
    */
   private readonly updateTransactionCache = async (): Promise<void> => {
+    // Separate from parsing, so that a file that cannot be parsed still
+    // protects its attachments.
+    this.ledgerLinks
+      .refresh()
+      .catch((e) => console.error('ledger: reading the links failed', e));
+
     this.txCache = await getTransactionCache(
       this.app.metadataCache,
       this.app.vault,
