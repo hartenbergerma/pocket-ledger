@@ -13,10 +13,8 @@ you a dashboard with interactive charts, a user-friendly way to add and edit tra
 
 - Display your net worth, or balance changes of selected accounts over time
 - Limit your view to last month, last year, all time or a custom range
-- Show the chart per day, week, month, quarter or year; a suitable interval is suggested for each time frame
-- Switch between the balance and the profit and loss of the selected accounts
 - Click any point or bar in the chart to list the transactions behind it
-- View your net worth and the balances of your accounts, with your income and expenses for the selected time frame
+- View the balances of your accounts for a selected time frame
 - Works on desktop, tablet and phone, with layouts that adapt to the space available
 
 ![Food, Transport and Utilities selected in the account list, their monthly spending as stacked bars, and October selected to list its transactions](resources/screenshots/desktop-2-spending-chart.png)
