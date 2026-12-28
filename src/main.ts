@@ -1,12 +1,21 @@
 import {
+  PREFIX_SETTING,
+  PrefixType,
+  renameAccountPrefix,
+  renameIsSafe,
+  renamePreview,
+} from './account-prefix';
+import {
   renamedPath,
   renameLinks,
   resolveAttachmentFolder,
 } from './attachment-utils';
 import { exampleLedger } from './example-ledger';
 import { getTransactionCache, LedgerModifier } from './file-interface';
+import { tidyPrefix } from './form-utils';
 import { billIcon } from './graphics';
 import { LedgerView, LedgerViewType } from './ledgerview';
+import { RenamePrefixChoice, RenamePrefixModal } from './modals';
 import type { TransactionCache } from './parser';
 import { ISettings, settingsWithDefaults } from './settings';
 import { SettingsTab } from './settings-tab';
@@ -35,6 +44,14 @@ declare global {
 }
 
 /**
+ * The icons of the plugin's commands and sidebar buttons. Each command has its
+ * own: on phones, Obsidian shows the commands in its navigation bar by icon.
+ */
+const ADD_ICON = 'ledger';
+const DASHBOARD_ICON = 'trending-up';
+const TUTORIAL_ICON = 'graduation-cap';
+
+/**
  * leafIdOf returns the workspace leaf's internal id, used to remember per-leaf
  * state (which leaf is deliberately showing the ledger file as raw Markdown).
  */
@@ -53,6 +70,11 @@ export default class LedgerPlugin extends Plugin {
   // @ts-ignore  - Not initialized in the constructor due to how Obsidian
   // plugins are initialized.
   public tutorial: Tutorial;
+
+  /** The plugin's buttons in Obsidian's sidebar. */
+  // @ts-ignore  - Not initialized in the constructor due to how Obsidian
+  // plugins are initialized.
+  public sidebarButtons: { add: HTMLElement; dashboard: HTMLElement };
 
   // @ts-ignore  - Not initialized in the constructor due to how Obsidian
   // plugins are initialized.
@@ -73,13 +95,19 @@ export default class LedgerPlugin extends Plugin {
     this.addSettingTab(new SettingsTab(this));
     this.tutorial = new Tutorial(this);
 
-    addIcon('ledger', billIcon);
-    this.addRibbonIcon('ledger', ADD_RIBBON_LABEL, () => {
-      void this.openAddForm();
-    });
-    this.addRibbonIcon('trending-up', DASHBOARD_RIBBON_LABEL, () => {
-      void this.openLedgerDashboard();
-    });
+    addIcon(ADD_ICON, billIcon);
+    this.sidebarButtons = {
+      add: this.addRibbonIcon(ADD_ICON, ADD_RIBBON_LABEL, () => {
+        void this.openAddForm();
+      }),
+      dashboard: this.addRibbonIcon(
+        DASHBOARD_ICON,
+        DASHBOARD_RIBBON_LABEL,
+        () => {
+          void this.openLedgerDashboard();
+        },
+      ),
+    };
 
     this.registerObsidianProtocolHandler('ledger', this.handleProtocolAction);
 
@@ -259,7 +287,7 @@ export default class LedgerPlugin extends Plugin {
     this.addCommand({
       id: 'add-transaction',
       name: 'Add transaction',
-      icon: 'ledger',
+      icon: ADD_ICON,
       callback: () => {
         void this.openAddForm();
       },
@@ -268,7 +296,7 @@ export default class LedgerPlugin extends Plugin {
     this.addCommand({
       id: 'open-dashboard',
       name: 'Open dashboard',
-      icon: 'ledger',
+      icon: DASHBOARD_ICON,
       callback: () => {
         void this.openLedgerDashboard();
       },
@@ -278,8 +306,11 @@ export default class LedgerPlugin extends Plugin {
     this.addCommand({
       id: 'reset-tutorial',
       name: 'Start tutorial',
-      icon: 'ledger',
+      icon: TUTORIAL_ICON,
       callback: async () => {
+        // Before the dashboard opens, which would go on with a tour left
+        // halfway.
+        this.tutorial.reset();
         const leaf = await this.openLedgerDashboard();
         this.tutorial.startSoon(leaf);
       },
@@ -307,6 +338,21 @@ export default class LedgerPlugin extends Plugin {
   };
 
   /**
+   * showDashboard brings the dashboard back in a leaf that shows the ledger
+   * file as text.
+   */
+  public readonly showDashboard = (leaf: WorkspaceLeaf): void => {
+    // Returning to the dashboard ends this leaf's raw-editing session, so
+    // future opens of the ledger file in it become the dashboard again.
+    this.markdownOverrides.delete(leafIdOf(leaf));
+    void leaf.setViewState({
+      type: LedgerViewType,
+      state: { file: this.settings.ledgerFile },
+      popstate: true,
+    } as ViewState);
+  };
+
+  /**
    * refreshLedgerFile is called when the configured ledger file path changes
    * (e.g. from the settings tab). It reparses the new file.
    */
@@ -325,6 +371,47 @@ export default class LedgerPlugin extends Plugin {
   public readonly saveSettings = async (): Promise<void> => {
     await this.saveData(this.settings);
     this.refreshLedgerFile();
+  };
+
+  /**
+   * changeAccountPrefix saves a new account prefix. If the ledger file has
+   * accounts with the old one, it first asks whether to rename them; cancelling
+   * keeps the old prefix.
+   */
+  public readonly changeAccountPrefix = async (
+    type: PrefixType,
+    newPrefix: string,
+  ): Promise<void> => {
+    const key = PREFIX_SETTING[type];
+    const oldPrefix = tidyPrefix(this.settings[key]);
+    const file = this.app.vault.getAbstractFileByPath(this.settings.ledgerFile);
+    if (file instanceof TFile) {
+      const preview = renamePreview(
+        await this.app.vault.read(file),
+        oldPrefix,
+        newPrefix,
+      );
+      if (preview.count > 0) {
+        const choice = await new Promise<RenamePrefixChoice>((resolve) =>
+          new RenamePrefixModal(
+            this.app,
+            oldPrefix,
+            newPrefix,
+            preview,
+            resolve,
+          ).open(),
+        );
+        if (choice === 'cancel') {
+          return;
+        }
+        if (choice === 'rename') {
+          await this.renameAccounts(file, type, newPrefix);
+          return;
+        }
+      }
+    }
+    this.settings[key] = newPrefix;
+    await this.saveSettings();
   };
 
   /**
@@ -415,6 +502,54 @@ export default class LedgerPlugin extends Plugin {
     await this.app.vault.modify(ledger, contents);
     new Notice(
       `Updated ${count} attachment link${count === 1 ? '' : 's'} in the ledger`,
+    );
+  };
+
+  /**
+   * renameAccounts changes an account prefix in the settings and in the ledger
+   * file. Unless both can be changed, both stay as they are.
+   */
+  private readonly renameAccounts = async (
+    file: TFile,
+    type: PrefixType,
+    newPrefix: string,
+  ): Promise<void> => {
+    const key = PREFIX_SETTING[type];
+    const before = this.settings[key];
+    const oldPrefix = tidyPrefix(before);
+    let count = 0;
+    // The setting changes first: the dashboard reads the file again as soon as
+    // it is written.
+    this.settings[key] = newPrefix;
+    try {
+      await this.app.vault.process(file, (data) => {
+        const renamed = renameAccountPrefix(data, oldPrefix, newPrefix);
+        if (
+          !renameIsSafe(
+            data,
+            renamed.contents,
+            oldPrefix,
+            newPrefix,
+            this.settings,
+          )
+        ) {
+          throw new Error('the renamed ledger file would read differently');
+        }
+        count = renamed.count;
+        return renamed.contents;
+      });
+    } catch (e) {
+      this.settings[key] = before;
+      this.refreshLedgerFile();
+      console.error('ledger: renaming accounts failed', e);
+      new Notice(
+        'The accounts could not be renamed. The ledger file and the account prefix were not changed.',
+      );
+      return;
+    }
+    await this.saveSettings();
+    new Notice(
+      `Renamed ${oldPrefix} to ${newPrefix} in ${count} line${count === 1 ? '' : 's'}`,
     );
   };
 
@@ -513,13 +648,6 @@ export default class LedgerPlugin extends Plugin {
     if (state?.mode !== 'preview') {
       return;
     }
-    // Returning to the dashboard ends this leaf's raw-editing session, so
-    // future opens of the ledger file in it become the dashboard again.
-    this.markdownOverrides.delete(leafIdOf(leaf));
-    void leaf.setViewState({
-      type: LedgerViewType,
-      state: { file: state.file },
-      popstate: true,
-    } as ViewState);
+    this.showDashboard(leaf);
   };
 }

@@ -33,6 +33,7 @@ import {
 } from './CardList';
 import { InlineForm, useInlineEditor } from './InlineEditor';
 import { RecurringIcon, summarizeRecurrence } from './Recurring';
+import { SectionHeading } from './SharedStyles';
 import React from 'react';
 import styled from 'styled-components';
 
@@ -48,7 +49,8 @@ const summarize = (rt: RecurringTransaction): string =>
 
 /**
  * accountsFor returns the from/to account summary for a recurring transaction,
- * matching the convention used in the transaction list (last line is "from").
+ * matching the convention used in the transaction list (outgoing lines are
+ * "from").
  */
 const accountsFor = (
   rt: RecurringTransaction,
@@ -62,11 +64,7 @@ const accountsFor = (
 
 const RecurringStyles = styled.div`
   ${cardListStyles}
-  margin-top: 24px;
-
-  .is-mobile & {
-    margin-top: 16px;
-  }
+  margin-top: var(--size-4-6);
 
   .ledger-recurring-heading {
     display: flex;
@@ -81,16 +79,10 @@ const RecurringStyles = styled.div`
   .ledger-recurring-due {
     color: var(--text-on-accent);
     background: var(--interactive-accent);
-    border-radius: 8px;
+    border-radius: var(--radius-s);
     padding: 0 7px;
     font-size: 0.85em;
     font-style: normal;
-  }
-
-  .ledger-recurring-average {
-    margin: 0 0 10px;
-    color: var(--text-muted);
-    font-size: 0.85em;
   }
 
   /* Wide: "from ➜ to" takes the remaining room between schedule and amount;
@@ -147,12 +139,12 @@ const RecurringStyles = styled.div`
     box-shadow: 0 0 0 2px var(--interactive-accent);
   }
 
-  /* On mobile the Add/Skip button is a larger, rounded touch target. When due
+  /* On mobile the Add/Skip button is a larger touch target. When due
      it gets an accent border, matching the "Due" pill. */
   .is-mobile & .ledger-recurring-accept {
     height: 40px;
     padding: 0 16px;
-    border-radius: 20px;
+    border-radius: var(--radius-m);
     background: var(--background-secondary);
     border: 1px solid transparent;
     box-shadow: none;
@@ -228,7 +220,7 @@ interface RecurringRow {
 
 /**
  * RecurringAverage renders a short summary of the average monthly recurring
- * expenses and income, e.g. "Ø $1500/month expenses · $3000/month income".
+ * income and expenses, e.g. "Ø per month: + $3000 / - $1500".
  * Expenses and income are classified by account type (see
  * TransactionCache.accountType). Renders nothing when both averages round to
  * zero.
@@ -263,9 +255,9 @@ const RecurringAverage: React.FC<{
   }
 
   return (
-    <p className="ledger-recurring-average">
-      Ø monthly recurring income/expenses: {parts.join(' / ')}
-    </p>
+    <i title="Average recurring income and expenses per month">
+      Ø per month: {parts.join(' / ')}
+    </i>
   );
 };
 
@@ -561,10 +553,12 @@ export const RecurringList: React.FC<{
 
   return (
     <RecurringStyles ref={rootRef} {...cardListProps(choice)}>
-      <h2 className="ledger-recurring-heading">
-        <RecurringIcon size={18} /> Recurring
-      </h2>
-      <RecurringAverage txCache={props.txCache} settings={props.settings} />
+      <SectionHeading>
+        <h2 className="ledger-recurring-heading">
+          <RecurringIcon size={18} /> Recurring
+        </h2>
+        <RecurringAverage txCache={props.txCache} settings={props.settings} />
+      </SectionHeading>
       {visible.map((row) => (
         <RecurringEntry
           key={row.rt.id}

@@ -7,3 +7,17 @@ export const Platform = {
   isMobile: false,
   isDesktop: true,
 };
+
+export const setIcon = (): void => undefined;
+
+export class TFile {
+  public path = '';
+}
+
+export class MarkdownView {
+  public file: TFile | null = null;
+}
+
+export class Notice {
+  public noticeEl: HTMLElement | null = null;
+}

@@ -1,10 +1,17 @@
 import {
+  AccountSelection,
+  isFiltered,
+  NET_WORTH_ONLY,
+  selectionCount,
+} from '../account-selection';
+import {
   makeDailyAccountBalanceChangeMap,
   makeDailyBalanceMap,
 } from '../balance-utils';
 import {
   chooseInterval,
   DateRange,
+  formatDateRangeLabel,
   Interval,
   resolveDateRange,
 } from '../date-utils';
@@ -13,8 +20,9 @@ import { ledgerIsEmpty } from '../form-utils';
 import type { TransactionCache } from '../parser';
 import { ISettings } from '../settings';
 import { toggleSearchToken, untypedAccounts } from '../transaction-utils';
-import { AccountsList } from './AccountsList';
+import { AccountsList, ChevronIcon } from './AccountsList';
 import { AccountVisualization } from './AccountVisualization';
+import { IntervalChoice } from './ChartHeading';
 import { ChartSegment } from './chartInteraction';
 import { DateRangeSelector } from './DateRangeSelector';
 import {
@@ -26,7 +34,7 @@ import {
 import { NetWorthVisualization } from './NetWorthVisualization';
 import { ParseErrors } from './ParseErrors';
 import { RecurringList } from './RecurringList';
-import { FlexContainer, FlexMainContent, FlexShrink } from './SharedStyles';
+import { SectionHeading } from './SharedStyles';
 import { TransactionList } from './TransactionList';
 import { TransactionToolbar } from './TransactionToolbar';
 import type { Moment } from 'moment';
@@ -34,20 +42,20 @@ import { Platform } from 'obsidian';
 import React from 'react';
 import styled from 'styled-components';
 
-// On desktop the accounts list is a panel of its own beside the page; the
-// main column holds what the mobile dashboard shows.
-const FlexSidebar = styled(FlexShrink)`
-  flex-basis: 20%;
-  align-self: flex-start;
-  margin-right: 16px;
-  padding: 8px 12px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  background: var(--background-secondary);
-`;
-
-const MainColumn = styled(FlexMainContent)`
-  min-width: 0;
+// On desktop the accounts list stands beside the page; the main column holds
+// what the mobile dashboard shows. The list is as wide as its longest row and
+// never wider, so that the amounts stay close to the names. It only gives way
+// (names wrap) when the main column would get less than 400px, down to 248px.
+// A single very long name wraps at 480px instead of widening the list further.
+const Columns = styled.div`
+  display: grid;
+  grid-template-columns:
+    fit-content(clamp(248px, 100% - 416px, 480px))
+    minmax(0, 1fr);
+  column-gap: 16px;
+  align-items: start;
+  /* Queried in styles.css (see "Account list"). */
+  container: ledger-dashboard / inline-size;
 `;
 
 /**
@@ -137,6 +145,30 @@ const ChartPlaceholder = (): JSX.Element => (
   <div className="ledger-chart-placeholder">Your chart appears here</div>
 );
 
+/**
+ * TransactionsHeading names the days the transaction list covers: those of the
+ * point or bar selected in the chart, or else the chosen time frame.
+ */
+const TransactionsHeading: React.FC<{
+  // An empty ledger has no transactions whose days could be named.
+  empty: boolean;
+  segment: ChartSegment | null;
+  dateRange: DateRange;
+  startDate: Moment;
+  endDate: Moment;
+}> = ({ empty, segment, dateRange, startDate, endDate }): JSX.Element => (
+  <SectionHeading>
+    <h2>Transactions</h2>
+    {empty ? null : (
+      <i>
+        {segment
+          ? segment.label
+          : formatDateRangeLabel(dateRange, startDate, endDate)}
+      </i>
+    )}
+  </SectionHeading>
+);
+
 export const LedgerDashboard: React.FC<{
   settings: ISettings;
   txCache: TransactionCache;
@@ -217,9 +249,11 @@ const useDateRange = (
   setCustomDates: (start: Moment, end: Moment) => void;
   startDate: Moment;
   endDate: Moment;
-  interval: Interval;
+  intervalChoice: IntervalChoice;
 } => {
-  const [dateRange, setDateRange] = React.useState<DateRange>(initialRange);
+  const [dateRange, setRange] = React.useState<DateRange>(initialRange);
+  // Another interval than the suggested one, until the time frame changes.
+  const [chosen, setChosen] = React.useState<Interval | null>(null);
   // Whole days, like resolveDateRange produces: a time of day would shift the
   // first chart point off the plot edge.
   const [customStartDate, setCustomStartDate] = React.useState<Moment>(() =>
@@ -229,13 +263,23 @@ const useDateRange = (
     window.moment().startOf('day'),
   );
 
-  const setCustomDates = React.useCallback((start: Moment, end: Moment) => {
-    setCustomStartDate(start);
-    setCustomEndDate(end);
-    setDateRange('custom');
+  const setDateRange = React.useCallback((range: DateRange) => {
+    setChosen(null);
+    setRange(range);
   }, []);
 
-  const { startDate, endDate, interval } = React.useMemo(() => {
+  const setCustomDates = React.useCallback((start: Moment, end: Moment) => {
+    setChosen(null);
+    setCustomStartDate(start);
+    setCustomEndDate(end);
+    setRange('custom');
+  }, []);
+
+  const {
+    startDate,
+    endDate,
+    interval: suggested,
+  } = React.useMemo(() => {
     if (dateRange === 'custom') {
       return {
         startDate: customStartDate,
@@ -254,17 +298,114 @@ const useDateRange = (
     setCustomDates,
     startDate,
     endDate,
-    interval,
+    intervalChoice: {
+      interval: chosen ?? suggested,
+      suggested,
+      onChange: (interval) =>
+        setChosen(interval === suggested ? null : interval),
+    },
   };
+};
+
+/**
+ * useSelectedSegment holds the selected bar or point of the chart. It is one of
+ * the periods of that very chart, so it is dropped as soon as anything in
+ * `scope` changes: a chart must never be drawn with the segment of another one.
+ */
+const useSelectedSegment = (
+  ...scope: unknown[]
+): [ChartSegment | null, (segment: ChartSegment | null) => void] => {
+  const [selected, setSelected] = React.useState<{
+    segment: ChartSegment;
+    scope: unknown[];
+  } | null>(null);
+  const isCurrent = selected?.scope.every((value, i) => value === scope[i]);
+  // Otherwise it would be back once the scope is the same again.
+  React.useEffect(() => {
+    if (!isCurrent) setSelected(null);
+  }, [isCurrent]);
+  return [
+    selected && isCurrent ? selected.segment : null,
+    (segment) => setSelected(segment && { segment, scope }),
+  ];
 };
 
 const MobileStyles = styled.div`
   padding-bottom: 48px;
 
+  /* The button and the list it opens are one area. While accounts are
+     selected, the right part of the button clears them. */
+  .ledger-mobile-accounts {
+    box-sizing: border-box;
+    margin: 0 0 var(--size-4-2);
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: var(--radius-m);
+    background: var(--interactive-normal);
+  }
+
+  .ledger-mobile-accounts.is-filtered {
+    border-color: var(--interactive-accent);
+  }
+
   .ledger-mobile-account-toggle {
-    width: 100%;
-    text-align: left;
-    margin: 8px 0;
+    display: flex;
+    align-items: stretch;
+  }
+
+  /* The doubled selector outranks Obsidian's own mobile button styles. */
+  && .ledger-mobile-account-toggle button {
+    height: auto;
+    min-height: 42px;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-normal);
+  }
+
+  && .ledger-mobile-account-toggle button.ledger-mobile-account-open {
+    flex: 1 1 0;
+    justify-content: flex-start;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 14px;
+  }
+
+  .ledger-mobile-account-open svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--text-muted);
+  }
+
+  .ledger-mobile-account-open[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+
+  && .ledger-mobile-account-toggle button.ledger-mobile-account-clear {
+    flex: none;
+    padding: 0 16px;
+    border-left: 1px solid
+      color-mix(in srgb, var(--text-muted) 40%, transparent);
+    color: var(--text-accent);
+    font-weight: var(--font-semibold);
+  }
+
+  .ledger-mobile-accounts .ledger-account-list {
+    padding: 0 6px 6px;
+  }
+
+  /* Inside of the area, the cards are its parts. */
+  .ledger-mobile-accounts .ledger-account-card {
+    margin-bottom: 6px;
+    border-radius: var(--radius-s);
+    background: var(--background-primary);
+  }
+
+  .ledger-mobile-accounts .ledger-account-card:last-child {
+    margin-bottom: 0;
   }
 `;
 
@@ -286,24 +427,22 @@ const MobileDashboard: React.FC<{
     setCustomDates,
     startDate,
     endDate,
-    interval,
+    intervalChoice,
   } = useDateRange(props.txCache, 'month');
-  const [selectedAccounts, setSelectedAccounts] = React.useState<string[]>([]);
+  const [selection, setSelection] =
+    React.useState<AccountSelection>(NET_WORTH_ONLY);
   const [accountsExpanded, setAccountsExpanded] = React.useState(false);
   // The search text filters both the transaction and the recurring list.
   // Clicking a tag or recurring pill adds (or removes) its token.
   const [search, setSearch] = React.useState('');
   const toggleToken = (token: string): void =>
     setSearch((q) => toggleSearchToken(q, token));
-  const [selectedSegment, setSelectedSegment] =
-    React.useState<ChartSegment | null>(null);
-
-  // A selected chart segment refers to a specific point/bar, so it stops being
-  // meaningful once the date window (including live edits to a custom range) or
-  // the set of accounts changes.
-  React.useEffect(() => {
-    setSelectedSegment(null);
-  }, [dateRange, startDate, endDate, selectedAccounts]);
+  const [selectedSegment, setSelectedSegment] = useSelectedSegment(
+    startDate,
+    endDate,
+    intervalChoice.interval,
+    selection,
+  );
 
   return (
     <MobileStyles>
@@ -315,24 +454,48 @@ const MobileDashboard: React.FC<{
         onCustomDatesChange={setCustomDates}
       />
 
-      <button
-        className="ledger-mobile-account-toggle"
-        onClick={() => setAccountsExpanded(!accountsExpanded)}
+      <div
+        className={`ledger-mobile-accounts${
+          isFiltered(selection) ? ' is-filtered' : ''
+        }`}
       >
-        {accountsExpanded ? '▾' : '▸'} Filter by account
-        {selectedAccounts.length > 0
-          ? ` (${selectedAccounts.length} selected)`
-          : ''}
-      </button>
-      {accountsExpanded ? (
-        <AccountsList
-          txCache={props.txCache}
-          selectedAccounts={selectedAccounts}
-          setSelectedAccounts={setSelectedAccounts}
-          dailyAccountBalanceMap={dailyAccountBalanceMap}
-          currencySymbol={props.settings.currencySymbol}
-        />
-      ) : null}
+        <div className="ledger-mobile-account-toggle">
+          <button
+            type="button"
+            className="ledger-mobile-account-open"
+            aria-expanded={accountsExpanded}
+            onClick={() => setAccountsExpanded(!accountsExpanded)}
+          >
+            <ChevronIcon />
+            Accounts
+            {isFiltered(selection)
+              ? ` (${selectionCount(selection)} selected)`
+              : ''}
+          </button>
+          {isFiltered(selection) ? (
+            <button
+              type="button"
+              className="ledger-mobile-account-clear"
+              onClick={() => setSelection(NET_WORTH_ONLY)}
+            >
+              Clear
+            </button>
+          ) : null}
+        </div>
+        {accountsExpanded ? (
+          <AccountsList
+            txCache={props.txCache}
+            selection={selection}
+            setSelection={setSelection}
+            dailyAccountBalanceMap={dailyAccountBalanceMap}
+            dateRange={dateRange}
+            startDate={startDate}
+            endDate={endDate}
+            currencySymbol={props.settings.currencySymbol}
+            showEquity={props.settings.showEquityAccounts}
+          />
+        ) : null}
+      </div>
 
       {props.txCache.parsingErrors.length > 0 ? (
         <ParseErrors txCache={props.txCache} />
@@ -340,12 +503,12 @@ const MobileDashboard: React.FC<{
 
       {ledgerIsEmpty(props.txCache) ? (
         <ChartPlaceholder />
-      ) : selectedAccounts.length === 0 ? (
+      ) : !isFiltered(selection) ? (
         <NetWorthVisualization
           dailyAccountBalanceMap={dailyAccountBalanceMap}
           startDate={startDate}
           endDate={endDate}
-          interval={interval}
+          intervalChoice={intervalChoice}
           txCache={props.txCache}
           currencySymbol={props.settings.currencySymbol}
           selectedSegment={selectedSegment}
@@ -354,12 +517,13 @@ const MobileDashboard: React.FC<{
       ) : (
         <AccountVisualization
           dailyAccountBalanceMap={dailyAccountBalanceMap}
-          allAccounts={props.txCache.accounts}
-          selectedAccounts={selectedAccounts}
+          txCache={props.txCache}
+          selection={selection}
           startDate={startDate}
           endDate={endDate}
-          interval={interval}
+          intervalChoice={intervalChoice}
           currencySymbol={props.settings.currencySymbol}
+          accountNameSegments={props.settings.accountNameSegments}
           selectedSegment={selectedSegment}
           setSelectedSegment={setSelectedSegment}
         />
@@ -374,7 +538,13 @@ const MobileDashboard: React.FC<{
         onToggleToken={toggleToken}
         onAdd={add}
       />
-      <h2>Transactions</h2>
+      <TransactionsHeading
+        empty={ledgerIsEmpty(props.txCache)}
+        segment={selectedSegment}
+        dateRange={dateRange}
+        startDate={startDate}
+        endDate={endDate}
+      />
       <TransactionList
         currencySymbol={props.settings.currencySymbol}
         settings={props.settings}
@@ -382,13 +552,12 @@ const MobileDashboard: React.FC<{
         onAdd={add}
         txCache={props.txCache}
         updater={props.updater}
-        selectedAccounts={selectedAccounts}
+        selectedAccounts={selection.accounts}
         search={search}
         onSearchChange={setSearch}
         startDate={startDate}
         endDate={endDate}
         segment={selectedSegment}
-        onClearSegment={() => setSelectedSegment(null)}
       />
 
       <RecurringList
@@ -420,40 +589,42 @@ const DesktopDashboard: React.FC<{
     setCustomDates,
     startDate,
     endDate,
-    interval,
+    intervalChoice,
   } = useDateRange(props.txCache, 'month');
-  const [selectedAccounts, setSelectedAccounts] = React.useState<string[]>([]);
+  const [selection, setSelection] =
+    React.useState<AccountSelection>(NET_WORTH_ONLY);
   // The search text filters both the transaction and the recurring list.
   // Clicking a tag or recurring pill adds (or removes) its token.
   const [search, setSearch] = React.useState('');
   const toggleToken = (token: string): void =>
     setSearch((q) => toggleSearchToken(q, token));
-  const [selectedSegment, setSelectedSegment] =
-    React.useState<ChartSegment | null>(null);
-
-  // A selected chart segment refers to a specific point/bar, so it stops being
-  // meaningful once the date window (including live edits to a custom range) or
-  // the set of accounts changes.
-  React.useEffect(() => {
-    setSelectedSegment(null);
-  }, [dateRange, startDate, endDate, selectedAccounts]);
+  const [selectedSegment, setSelectedSegment] = useSelectedSegment(
+    startDate,
+    endDate,
+    intervalChoice.interval,
+    selection,
+  );
 
   // The accounts list is a side panel; everything else sits in the main
   // column in the same order as on mobile, starting with the time frame
   // buttons right above the chart.
   return (
     <>
-      <FlexContainer>
-        <FlexSidebar>
+      <Columns>
+        <div>
           <AccountsList
             txCache={props.txCache}
-            selectedAccounts={selectedAccounts}
-            setSelectedAccounts={setSelectedAccounts}
+            selection={selection}
+            setSelection={setSelection}
             dailyAccountBalanceMap={dailyAccountBalanceMap}
+            dateRange={dateRange}
+            startDate={startDate}
+            endDate={endDate}
             currencySymbol={props.settings.currencySymbol}
+            showEquity={props.settings.showEquityAccounts}
           />
-        </FlexSidebar>
-        <MainColumn>
+        </div>
+        <div>
           <DateRangeSelector
             range={dateRange}
             setRange={setDateRange}
@@ -466,12 +637,12 @@ const DesktopDashboard: React.FC<{
           ) : null}
           {ledgerIsEmpty(props.txCache) ? (
             <ChartPlaceholder />
-          ) : selectedAccounts.length === 0 ? (
+          ) : !isFiltered(selection) ? (
             <NetWorthVisualization
               dailyAccountBalanceMap={dailyAccountBalanceMap}
               startDate={startDate}
               endDate={endDate}
-              interval={interval}
+              intervalChoice={intervalChoice}
               txCache={props.txCache}
               currencySymbol={props.settings.currencySymbol}
               selectedSegment={selectedSegment}
@@ -480,12 +651,13 @@ const DesktopDashboard: React.FC<{
           ) : (
             <AccountVisualization
               dailyAccountBalanceMap={dailyAccountBalanceMap}
-              allAccounts={props.txCache.accounts}
-              selectedAccounts={selectedAccounts}
+              txCache={props.txCache}
+              selection={selection}
               startDate={startDate}
               endDate={endDate}
-              interval={interval}
+              intervalChoice={intervalChoice}
               currencySymbol={props.settings.currencySymbol}
+              accountNameSegments={props.settings.accountNameSegments}
               selectedSegment={selectedSegment}
               setSelectedSegment={setSelectedSegment}
             />
@@ -499,7 +671,13 @@ const DesktopDashboard: React.FC<{
             onToggleToken={toggleToken}
             onAdd={add}
           />
-          <h2>Transactions</h2>
+          <TransactionsHeading
+            empty={ledgerIsEmpty(props.txCache)}
+            segment={selectedSegment}
+            dateRange={dateRange}
+            startDate={startDate}
+            endDate={endDate}
+          />
           <TransactionList
             currencySymbol={props.settings.currencySymbol}
             settings={props.settings}
@@ -508,13 +686,12 @@ const DesktopDashboard: React.FC<{
             pageSize={20}
             txCache={props.txCache}
             updater={props.updater}
-            selectedAccounts={selectedAccounts}
+            selectedAccounts={selection.accounts}
             search={search}
             onSearchChange={setSearch}
             startDate={startDate}
             endDate={endDate}
             segment={selectedSegment}
-            onClearSegment={() => setSelectedSegment(null)}
           />
           <RecurringList
             search={search}
@@ -522,8 +699,8 @@ const DesktopDashboard: React.FC<{
             updater={props.updater}
             settings={props.settings}
           />
-        </MainColumn>
-      </FlexContainer>
+        </div>
+      </Columns>
     </>
   );
 };

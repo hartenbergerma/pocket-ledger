@@ -1,4 +1,298 @@
 /*
+Corners
+
+The plugin has one style on every device: --radius-m for whatever stands on its
+own, --radius-s for small parts inside of that, and --radius-l for windows and
+panels. Obsidian makes buttons and fields fully round on phones, so its values
+for them are replaced wherever the plugin shows some: in the dashboard
+(ledgerview.ts), its dialogs (modals.ts) and the tour (tutorial.ts).
+*/
+
+.ledger-corners,
+.modal.ledger-corners {
+  --button-radius: var(--radius-m);
+  --input-radius: var(--radius-m);
+  --clickable-icon-radius: var(--radius-m);
+  --modal-radius: var(--radius-l);
+}
+
+.suggestion-container.ledger-suggest-list {
+  border-radius: var(--radius-m);
+}
+
+.suggestion-container.ledger-suggest-list .suggestion-item {
+  border-radius: var(--radius-s);
+}
+
+/*
+Time frame (src/ui/DateRangeSelector.tsx)
+
+Where the dates of a custom time frame do not fit beside "Custom", they take up
+a row of their own and "Custom" opens downwards, as on mobile.
+*/
+
+@container (max-width: 620px) {
+  .ledger-daterange-selectors .ledger-segmented {
+    flex-direction: column;
+  }
+
+  .ledger-daterange-selectors
+    .ledger-segmented
+    .ledger-segments:not(:last-child)
+    button[aria-pressed='true'] {
+    border-radius: var(--ledger-segment-radius) var(--ledger-segment-radius) 0 0;
+  }
+
+  .ledger-daterange-selectors .ledger-segmented .ledger-segment-details {
+    border-radius: var(--ledger-segment-radius) 0 var(--ledger-segment-radius)
+      var(--ledger-segment-radius);
+  }
+}
+
+/*
+Account list (src/ui/AccountsList.tsx)
+
+One card per account type; the net worth shares one with the assets and
+liabilities it is made of. The rows are buttons, so the doubled class outranks
+Obsidian's own button styles.
+*/
+
+.ledger-account-list {
+  --ledger-account-inset: 10px;
+  --ledger-account-expander: 24px;
+  --ledger-account-icon: 17px;
+  font-size: var(--font-ui-medium);
+}
+
+.is-mobile .ledger-account-list {
+  --ledger-account-inset: 14px;
+  --ledger-account-expander: 44px;
+  --ledger-account-icon: 21px;
+  /* Not on desktop: a container has no width of its own, but there the list
+     is as wide as its content. */
+  container: ledger-accounts / inline-size;
+}
+
+.ledger-account-list.ledger-account-list button {
+  height: auto;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+  /* Dragging must scroll the list on touch screens, not select its text. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ledger-account-list.ledger-account-list button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.ledger-selection-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin-bottom: var(--size-4-2);
+  padding: 0 var(--ledger-account-inset);
+  border-radius: var(--radius-m);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.ledger-selection-line.is-filtered {
+  background: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+  color: var(--text-normal);
+}
+
+.ledger-account-list.ledger-account-list button.ledger-selection-clear {
+  height: 100%;
+  padding: 0;
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
+}
+
+.ledger-account-card {
+  margin-bottom: var(--size-4-2);
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.ledger-account-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.ledger-account-row + .ledger-account-row {
+  border-top: 1px solid
+    color-mix(in srgb, var(--background-modifier-border) 60%, transparent);
+}
+
+.ledger-account-row + .ledger-account-row.is-type {
+  border-top-color: var(--background-modifier-border);
+}
+
+.ledger-account-row.is-net-worth {
+  background: var(--background-modifier-hover);
+}
+
+.ledger-account-row.is-selected {
+  background: color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+
+/* Hover only where there is a real pointer: on touch screens :hover sticks to
+   the last tapped element. */
+@media (hover: hover) {
+  .ledger-account-row:not(.is-selected):hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .ledger-account-expander:hover svg {
+    color: var(--text-normal);
+  }
+}
+
+.ledger-account-list.ledger-account-list button.ledger-account-name {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 0 3px
+    calc(var(--ledger-account-inset) + 14px * var(--ledger-account-depth, 0));
+  line-height: var(--line-height-tight);
+  text-align: start;
+  white-space: normal;
+}
+
+.is-mobile .ledger-account-list.ledger-account-list button.ledger-account-name {
+  min-height: 44px;
+  padding-block: 5px;
+}
+
+/* Keeps the amounts in one column where there is nothing to expand. */
+.ledger-account-list.ledger-account-list button.ledger-account-name:last-child {
+  margin-inline-end: var(--ledger-account-expander);
+}
+
+.ledger-account-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.ledger-account-label small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
+
+.ledger-account-row.is-type .ledger-account-label,
+.ledger-account-row.is-type .ledger-account-amount,
+.ledger-account-row.is-net-worth .ledger-account-label,
+.ledger-account-row.is-net-worth .ledger-account-amount,
+.ledger-account-row.is-selected .ledger-account-label {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.ledger-account-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.ledger-account-icon svg {
+  width: var(--ledger-account-icon);
+  height: var(--ledger-account-icon);
+}
+
+.ledger-account-badge {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-s);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  line-height: 17px;
+  text-align: center;
+}
+
+.ledger-account-amount {
+  flex: none;
+  margin-inline-start: auto;
+  /* Together with the gap of the row, clear of a name that fills it. */
+  padding-inline-start: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-account-row.is-selected .ledger-account-amount {
+  color: var(--text-normal);
+}
+
+.ledger-account-row .ledger-account-amount.is-zero {
+  color: var(--text-faint);
+  font-weight: var(--font-normal);
+}
+
+.ledger-account-row.is-net-worth .ledger-account-amount {
+  font-size: 1.15em;
+}
+
+@container ledger-accounts (max-width: 280px) {
+  .ledger-account-row.is-net-worth .ledger-account-amount.is-long {
+    font-size: 0.93em;
+  }
+}
+
+/* The same on desktop, where the list gives way to the main column (see
+   Columns in src/ui/LedgerDashboard.tsx). */
+@container ledger-dashboard (max-width: 700px) {
+  .ledger-account-row.is-net-worth .ledger-account-amount.is-long {
+    font-size: 0.93em;
+  }
+}
+
+.ledger-account-list.ledger-account-list button.ledger-account-expander {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ledger-account-expander);
+  padding: 0;
+}
+
+.ledger-account-expander svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+}
+
+.is-mobile .ledger-account-expander svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ledger-account-expander[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+/*
 Transaction form (src/ui/EditTransaction.tsx)
 
 One page: [date] [payee] / lines box / total / chips / buttons. The form gets
@@ -9,9 +303,6 @@ Add window, in a dashboard card and in a narrow sidebar.
 .ledger-form {
   --ledger-pre-w: 3.3em;
   --ledger-row-h: 40px;
-  /* Our own corner radius: Obsidian's mobile input radius is so large that
-     it cuts the corners off the joined accounts box. */
-  --ledger-radius: 6px;
 }
 
 .ledger-form.is-wide {
@@ -50,7 +341,7 @@ Add window, in a dashboard card and in a narrow sidebar.
   height: var(--ledger-row-h);
   box-sizing: border-box;
   border: 1px solid var(--background-modifier-border);
-  border-radius: var(--ledger-radius);
+  border-radius: var(--radius-m);
   background: var(--background-modifier-form-field);
   overflow: hidden;
 }
@@ -198,7 +489,7 @@ Add window, in a dashboard card and in a narrow sidebar.
   display: flex;
   flex-direction: column;
   border: 1px solid var(--background-modifier-border);
-  border-radius: var(--ledger-radius);
+  border-radius: var(--radius-m);
   background: var(--background-modifier-form-field);
   overflow: hidden;
 }
@@ -524,7 +815,7 @@ Add window, in a dashboard card and in a narrow sidebar.
   margin: 0;
   padding: 0 10px;
   border: 1px dashed var(--background-modifier-border-hover);
-  border-radius: 14px;
+  border-radius: var(--radius-m);
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
@@ -552,7 +843,7 @@ Add window, in a dashboard card and in a narrow sidebar.
   margin: 0;
   padding: 0 8px 0 10px;
   border: 1px solid var(--interactive-accent);
-  border-radius: 14px;
+  border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
   color: var(--text-normal);
   font-size: var(--font-ui-small);
@@ -589,7 +880,7 @@ Add window, in a dashboard card and in a narrow sidebar.
   margin: 0;
   padding: 0 18px 0 4px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-s);
   box-shadow: none;
   background-color: transparent;
   background-position: right 3px center;
@@ -616,7 +907,7 @@ Add window, in a dashboard card and in a narrow sidebar.
   margin: 0 0 0 4px;
   padding: 0;
   border: 1px dashed var(--background-modifier-border-hover);
-  border-radius: 14px;
+  border-radius: var(--radius-s);
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
@@ -651,6 +942,13 @@ Add window, in a dashboard card and in a narrow sidebar.
   margin-top: 4px;
   padding-top: 12px;
   border-top: 1px solid var(--background-modifier-border);
+}
+
+/* Room for the "x" that Obsidian's iPhone app draws over the page, above the
+   right end of the keyboard (see keyboardButtonShown in src/ui/viewport.ts).
+   Obsidian sets --native-button-size to the size of its buttons. */
+.ledger-form .ledger-form-actions.is-beside-keyboard-button {
+  padding-right: calc(var(--native-button-size, 44px) + var(--size-4-3));
 }
 
 .ledger-form .ledger-form-actions button {
@@ -728,7 +1026,7 @@ src/modals.ts) so the sheet always sits right above it.
   --dialog-width: 100%;
   --dialog-max-width: 100%;
   --dialog-max-height: calc(100% - var(--safe-area-inset-top, 0px) - 8px);
-  --modal-radius: 14px 14px 0 0;
+  --modal-radius: var(--radius-l) var(--radius-l) 0 0;
   margin: 0;
   top: auto;
   transform: none;
@@ -819,7 +1117,7 @@ blocking layer takes the clicks outside what the step lets the user use.
 
 .ledger-tour .ledger-tour-ring {
   position: absolute;
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   box-shadow: 0 0 0 2px var(--interactive-accent);
   transition: left 150ms ease-out, top 150ms ease-out, width 150ms ease-out,
     height 150ms ease-out;
@@ -876,6 +1174,28 @@ blocking layer takes the clicks outside what the step lets the user use.
 
 .ledger-tour .ledger-tour-short-note:only-child {
   margin-bottom: 0;
+}
+
+/* A button within a card's text, such as one that opens the settings. */
+.ledger-tour .ledger-tour-body .ledger-tour-link {
+  display: inline;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: inherit;
+  text-align: start;
+  text-decoration: underline;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.ledger-tour .ledger-tour-body ul {
+  margin: 0 0 8px;
+  padding-inline-start: 18px;
 }
 
 /* The directions, explained in the slim bar. */
@@ -981,7 +1301,7 @@ blocking layer takes the clicks outside what the step lets the user use.
   width: 24px;
   height: 22px;
   margin-top: -1px;
-  border-radius: 4px;
+  border-radius: var(--radius-s);
   background: color-mix(
     in srgb,
     var(--text-normal) 6%,
@@ -994,7 +1314,7 @@ blocking layer takes the clicks outside what the step lets the user use.
 .ledger-tour .ledger-tour-example {
   margin: 2px 0 8px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border-radius: var(--radius-m);
   background: var(--background-modifier-form-field);
   overflow: hidden;
   font-size: var(--font-ui-smaller);
@@ -1026,7 +1346,7 @@ blocking layer takes the clicks outside what the step lets the user use.
 
 /* What is entered wrong in the form (the tour's slim bar). */
 .ledger-tour .ledger-tour-example .is-wrong {
-  border-radius: 4px;
+  border-radius: var(--radius-s);
   box-shadow: inset 0 0 0 2px var(--text-error);
 }
 
@@ -1063,7 +1383,7 @@ TransactionList.tsx).
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  margin: 0 0 16px;
+  margin: 0 0 var(--size-4-2);
   padding: 12px 16px;
   border: 1px solid
     color-mix(in srgb, var(--interactive-accent) 35%, transparent);
@@ -1148,7 +1468,6 @@ TransactionList.tsx).
   align-items: center;
   justify-content: center;
   height: 160px;
-  margin: 8px 0 12px;
   border: 1px dashed var(--background-modifier-border);
   border-radius: var(--radius-m);
   color: var(--text-muted);
@@ -1288,6 +1607,14 @@ These colors must be matched with the series-a, series-b, etc. from below.
 }
 .ct-series-14:before {
   background-color: #a748ca;
+}
+/* The net worth has the color of its icon in the accounts list. */
+.ct-series-net-worth:before {
+  background-color: var(--text-accent);
+}
+.ct-series-net-worth .ct-line,
+.ct-series-net-worth .ct-point {
+  stroke: var(--text-accent);
 }
 
 /*
@@ -2023,14 +2350,28 @@ least as specific as its label rules (up to .ct-chart-bar
 .ct-label.ct-horizontal.ct-end), so they win over them.
 */
 
-/* Two-line x-axis labels (see splitXAxisLabel in chartInteraction.ts). */
-.ct-labels .ct-label.ct-horizontal.ledger-two-line-label {
-  display: block;
-  text-align: center;
+/* The x-axis of the charts (see drawCalendarAxis in ui/calendarAxis.ts). */
+.ledger-chart-axis {
+  pointer-events: none;
 }
 
-.ct-labels .ct-label.ct-horizontal.ledger-two-line-label-shift {
-  transform: translateX(-50%);
+.ledger-chart-axis text {
+  fill: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.ledger-chart-axis line {
+  stroke: var(--text-faint);
+  stroke-width: 1px;
+}
+
+.ledger-chart-axis .ledger-chart-period {
+  fill: var(--interactive-accent);
+}
+
+.ledger-chart-axis .ledger-chart-period-text {
+  fill: var(--text-on-accent);
+  font-weight: 600;
 }
 
 /* Y-axis labels: right-aligned against the plot and centered on their tick

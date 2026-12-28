@@ -1,7 +1,12 @@
 import {
   Area,
+  BAR_MAX_WIDTH,
+  barPosition,
+  cardArea,
   GAP,
+  HEADER_FALLBACK,
   intersects,
+  leavesRoomForList,
   MARGIN,
   mergeRects,
   placeCard,
@@ -265,5 +270,121 @@ describe('shiftToFit', () => {
   test('gives up when target and card cannot both fit', () => {
     const target = { left: 19, top: 100, width: 340, height: 200 };
     expect(shiftToFit(target, 300, area)).toBeNull();
+  });
+});
+
+describe('cardArea', () => {
+  const screen: Area = { left: 0, top: 59, right: 390, bottom: 810 };
+  const rect = (
+    top: number,
+    height: number,
+  ): { left: number; top: number; width: number; height: number } => ({
+    left: 0,
+    top,
+    width: 390,
+    height,
+  });
+
+  test('lies between the header and the navigation bar', () => {
+    expect(cardArea(screen, rect(59, 44), rect(740, 48))).toEqual({
+      left: 0,
+      top: 103,
+      right: 390,
+      bottom: 740,
+    });
+  });
+
+  test('keeps room for a header that cannot be measured', () => {
+    const area = cardArea(screen, null, null);
+    expect(area.top).toBe(59 + HEADER_FALLBACK);
+    expect(area.bottom).toBe(810);
+  });
+
+  test('does not trust a header or navigation bar in an odd place', () => {
+    const odd = [rect(-60, 44), rect(500, 44), rect(0, 600)];
+    odd.forEach((header) =>
+      expect(cardArea(screen, header, null).top).toBe(59 + HEADER_FALLBACK),
+    );
+    expect(cardArea(screen, null, rect(0, 48)).bottom).toBe(810);
+    expect(cardArea(screen, null, rect(900, 48)).bottom).toBe(810);
+  });
+
+  test('a button in the header can still be pointed at', () => {
+    const area = cardArea(screen, rect(59, 44), null);
+    const button = { left: 300, top: 62, width: 36, height: 36 };
+    const card = { width: 340, height: 160 };
+    const p = placeCard(button, card, area, true, undefined, screen);
+    expect(p.placement).toBe('below');
+    expect(p.top).toBeGreaterThanOrEqual(103 + MARGIN);
+    expect(placeCard(button, card, area, true).placement).toBe('center');
+  });
+
+  test('a button in the navigation bar gets the card above it', () => {
+    const area = cardArea(screen, rect(59, 44), rect(740, 48));
+    const menu = { left: 320, top: 742, width: 40, height: 40 };
+    const card = { width: 340, height: 160 };
+    const p = placeCard(menu, card, area, true, undefined, screen);
+    expect(p.placement).toBe('above');
+    expect(p.top + card.height).toBeLessThanOrEqual(740 - MARGIN);
+  });
+});
+
+describe('barPosition', () => {
+  test("spans a phone's screen", () => {
+    const area: Area = { left: 0, top: 103, right: 390, bottom: 500 };
+    expect(barPosition(area, true)).toMatchObject({
+      left: MARGIN,
+      top: 103 + MARGIN,
+      width: 390 - 2 * MARGIN,
+    });
+  });
+
+  test('is centred and not too wide on a tablet', () => {
+    const area: Area = { left: 0, top: 80, right: 1024, bottom: 700 };
+    const p = barPosition(area, false);
+    expect(p.width).toBe(BAR_MAX_WIDTH);
+    expect(p.left).toBe((1024 - BAR_MAX_WIDTH) / 2);
+  });
+});
+
+describe('leavesRoomForList', () => {
+  // A tablet with the keyboard up, and a field in the middle of the rest.
+  const area: Area = { left: 0, top: 24, right: 820, bottom: 700 };
+  const field = { left: 100, top: 300, width: 400, height: 40 };
+  const card = (
+    left: number,
+    top: number,
+    height: number,
+  ): { left: number; top: number; width: number; height: number } => ({
+    left,
+    top,
+    width: 340,
+    height,
+  });
+
+  test('with the card beside the list', () => {
+    expect(leavesRoomForList(field, card(500, 350, 300), area)).toBe(true);
+  });
+
+  test('with enough room between the field and the card', () => {
+    expect(leavesRoomForList(field, card(100, 590, 100), area)).toBe(true);
+  });
+
+  test('with enough room on the other side of the field', () => {
+    expect(leavesRoomForList(field, card(100, 352, 300), area)).toBe(true);
+    expect(leavesRoomForList(field, card(100, 30, 250), area)).toBe(true);
+  });
+
+  test('not when the card takes the room the list needs', () => {
+    const landscape: Area = { ...area, bottom: 420 };
+    const high = { ...field, top: 140 };
+    expect(leavesRoomForList(high, card(100, 192, 200), landscape)).toBe(false);
+  });
+
+  test('with little room even without the card', () => {
+    const low: Area = { ...area, top: 250, bottom: 420 };
+    // Nothing is lost to a card on the side that is too small anyway.
+    expect(leavesRoomForList(field, card(100, 252, 40), low)).toBe(true);
+    expect(leavesRoomForList(field, card(100, 352, 60), low)).toBe(false);
   });
 });

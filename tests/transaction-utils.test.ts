@@ -52,9 +52,9 @@ const emptyBlock: FileBlock = {
 describe('formatting a transaction into ledger', () => {
   test('a transaction with a line comment and reconciliation symbol', () => {
     const contents = `2021-04-20 Obsidian
-  ! e:Spending Money    $20.00    ; Inline comment
-    ; line comment
-    b:CreditUnion`;
+    b:CreditUnion    $-20.00
+  ! e:Spending Money    ; Inline comment
+    ; line comment`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
     if (txCache.transactions.length !== 1 || !txCache.transactions[0]) {
@@ -66,8 +66,8 @@ describe('formatting a transaction into ledger', () => {
   });
   test('a transaction with non-default currency', () => {
     const contents = `2021-04-20 Obsidian
-  * e:Spending Money    €20.00
-  ! b:CreditUnion`;
+  ! b:CreditUnion    €-20.00
+  * e:Spending Money`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
     if (txCache.transactions.length !== 1 || !txCache.transactions[0]) {
@@ -79,8 +79,8 @@ describe('formatting a transaction into ledger', () => {
   });
   test('a transaction with a memo and a tag in the comment', () => {
     const contents = `2021-04-20 Obsidian    ; lunch with team #work
-  ! e:Spending Money    $20.00
-    b:CreditUnion`;
+    b:CreditUnion    $-20.00
+  ! e:Spending Money`;
     const txCache = parse(contents, settingsWithDefaults({}));
     expect(txCache.parsingErrors).toEqual([]);
     if (txCache.transactions.length !== 1 || !txCache.transactions[0]) {
@@ -124,11 +124,47 @@ describe('formatting a transaction into ledger', () => {
       '',
       '2021/12/31 test-payee',
       '    test-account-1    $10.00',
-      '    test-account-2',
+      '    test-account-2    $-10.00',
     ].join('\n');
 
     const result = formatTransaction(tx, '$');
     expect(result).toEqual(expected);
+  });
+
+  const reformat = (contents: string): string => {
+    const txCache = parse(contents, settingsWithDefaults({}));
+    expect(txCache.parsingErrors).toEqual([]);
+    expect(txCache.transactions).toHaveLength(1);
+    return formatTransaction(txCache.transactions[0], '$').slice(1);
+  };
+
+  test.each([
+    ['the first', ['', '$10.00', '$-25.00', '$-5.00']],
+    ['a middle', ['$20.00', '$10.00', '', '$-5.00']],
+    ['the last', ['$20.00', '$10.00', '$-25.00', '']],
+    ['no', ['$20.00', '$10.00', '$-25.00', '$-5.00']],
+  ])(
+    'the order is kept, and %s amount left empty stays as it is',
+    (_name, [food, home, card, cash]) => {
+      const contents = [
+        '2021-04-20 Shop',
+        `    e:Food    ${food}`.trimEnd(),
+        `    e:Home    ${home}`.trimEnd(),
+        `    b:Card    ${card}`.trimEnd(),
+        `    b:Cash    ${cash}`.trimEnd(),
+      ].join('\n');
+      expect(reformat(contents)).toEqual(contents);
+    },
+  );
+
+  test('comment-only lines stay where they are', () => {
+    const contents = `2021-04-20 Shop
+    ; at the top
+    e:Food
+    ; about the food
+    b:Checking    $-20.00
+    ; about the account`;
+    expect(reformat(contents)).toEqual(contents);
   });
 });
 

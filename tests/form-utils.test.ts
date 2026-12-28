@@ -1,3 +1,4 @@
+import { openingBalancesAccount } from '../src/example-ledger';
 import {
   AccountNameContext,
   accountNameError,
@@ -6,7 +7,6 @@ import {
   correctPrefixCase,
   Direction,
   directionOf,
-  equityFirst,
   formatAmountInput,
   initialBalanceAccountError,
   isInitialBalancesTransaction,
@@ -15,8 +15,8 @@ import {
   linesBalance,
   nextEmptyField,
   normalizeAmountInput,
+  openingBalancesFirst,
   otherDirection,
-  outgoingFirst,
   prefixSuggestions,
   resolveAccount,
   signedAmount,
@@ -39,16 +39,6 @@ describe('directions', () => {
     expect(directionOf(5)).toBe('in');
     expect(signedAmount('out', 5)).toBe(-5);
     expect(signedAmount('in', 5)).toBe(5);
-  });
-
-  test('outgoingFirst() keeps the file order within each direction', () => {
-    const lines: { dir: Direction; n: number }[] = [
-      { dir: 'in', n: 1 },
-      { dir: 'out', n: 2 },
-      { dir: 'in', n: 3 },
-      { dir: 'out', n: 4 },
-    ];
-    expect(outgoingFirst(lines).map((l) => l.n)).toEqual([2, 4, 1, 3]);
   });
 });
 
@@ -174,6 +164,7 @@ describe('account names', () => {
     const prefixes = accountPrefixes(settingsWithDefaults({}));
     expect(correctPrefixCase('expenses:Food', prefixes)).toBe('Expenses:Food');
     expect(correctPrefixCase('ASSETS', prefixes)).toBe('Assets');
+    expect(correctPrefixCase('equity:Draws', prefixes)).toBe('Equity:Draws');
     expect(correctPrefixCase('expensesother:x', prefixes)).toBe(
       'expensesother:x',
     );
@@ -249,9 +240,11 @@ describe('initial balances', () => {
     ).toBe(false);
   });
 
-  test('isInitialBalancesTransaction() needs exactly one equity account', () => {
+  test('isInitialBalancesTransaction() needs exactly one line on the opening balances account', () => {
     const txs = parse(
       [
+        'alias start=Equity:Opening Balances',
+        '',
         '2026-01-01 Opening',
         '    Equity:Opening Balances    $-5.00',
         '    Assets:Cash',
@@ -260,20 +253,30 @@ describe('initial balances', () => {
         '    Expenses:Coffee    $5.00',
         '    Assets:Cash',
         '',
-        '2026-01-03 Two',
-        '    Equity:A    $5.00',
-        '    Equity:B',
+        '2026-01-03 Withdrawal',
+        '    Equity:Draws    $5.00',
+        '    Assets:Cash',
+        '',
+        '2026-01-04 Opening by alias',
+        '    start    $-5.00',
+        '    Assets:Savings',
+        '',
+        '2026-01-05 Twice',
+        '    Equity:Opening Balances    $5.00',
+        '    Equity:Opening Balances',
       ].join('\n'),
       settings,
     );
-    const [opening, coffee, two] = txs.transactions;
-    expect(isInitialBalancesTransaction(opening, txs.accountType)).toBe(true);
-    expect(isInitialBalancesTransaction(coffee, txs.accountType)).toBe(false);
-    expect(isInitialBalancesTransaction(two, txs.accountType)).toBe(false);
+    expect(txs.parsingErrors).toEqual([]);
+    expect(
+      txs.transactions.map((tx) =>
+        isInitialBalancesTransaction(tx, openingBalancesAccount(settings)),
+      ),
+    ).toEqual([true, false, false, true, false]);
   });
 
-  test('equityFirst() moves the equity line to the front', () => {
-    expect(equityFirst(['a', 'b', 'E'], (l) => l === 'E')).toEqual([
+  test('openingBalancesFirst() moves the opening balances line to the front', () => {
+    expect(openingBalancesFirst(['a', 'b', 'E'], (l) => l === 'E')).toEqual([
       'E',
       'a',
       'b',
@@ -302,6 +305,7 @@ describe('account prefixes as accounts', () => {
     expect(subcategoryHint('Liabilities', prefixes)).toContain(
       'Liabilities:Credit Card',
     );
+    expect(subcategoryHint('Equity', prefixes)).toContain('Equity:Withdrawals');
     expect(subcategoryHint('Ausgaben:Miete', prefixes)).toBe(undefined);
     expect(subcategoryHint('', prefixes)).toBe(undefined);
   });

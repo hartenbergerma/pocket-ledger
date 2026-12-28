@@ -11,6 +11,9 @@ import ReactDOM from 'react-dom';
 export const LedgerViewType = 'ledger';
 
 export class LedgerView extends TextFileView {
+  /** The pencil button in the view's header, which shows the file as text. */
+  public readonly textButton: HTMLElement;
+
   private readonly plugin: LedgerPlugin;
   private txCache: TransactionCache;
   private currentFilePath: string | null;
@@ -25,15 +28,13 @@ export class LedgerView extends TextFileView {
 
     this.currentFilePath = null;
     this.updateInterface = null;
+    this.contentEl.addClass('ledger-corners');
 
-    this.addAction('pencil', RAW_VIEW_ACTION_LABEL, async () => {
-      // Ask about unsaved form changes before marking the leaf for raw
-      // editing, so "Keep editing" leaves no mark behind.
-      if (this.hasUnsavedChanges() && !(await this.confirmLeave())) {
-        return;
-      }
-      await this.showFileAsText();
-    });
+    this.textButton = this.addAction(
+      'pencil',
+      RAW_VIEW_ACTION_LABEL,
+      () => void this.leaveForText(),
+    );
 
     this.redraw();
   }
@@ -48,6 +49,19 @@ export class LedgerView extends TextFileView {
     // (the file-open handler and the "Open as Ledger file" menu item in
     // main.ts), which do not consult this method.
     return false;
+  }
+
+  /**
+   * leaveForText shows the ledger file as text, asking about unsaved form
+   * changes first.
+   */
+  public async leaveForText(): Promise<void> {
+    // Before marking the leaf for raw editing, so "Keep editing" leaves no
+    // mark behind.
+    if (this.hasUnsavedChanges() && !(await this.confirmLeave())) {
+      return;
+    }
+    await this.showFileAsText();
   }
 
   /**

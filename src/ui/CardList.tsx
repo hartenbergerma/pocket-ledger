@@ -367,11 +367,16 @@ export const cardListStyles = `
   .ledger-kind-transfer { --kind-color: ${kindColor('transfer')}; }
   .ledger-card-future { opacity: 0.45; font-style: italic; }
 
+  /* Says why the list is empty. */
+  > p {
+    margin: 0;
+  }
+
   .ledger-card {
     border: 1px solid var(--background-modifier-border);
-    border-radius: 6px;
+    border-radius: var(--radius-m);
     padding: 8px 10px;
-    margin-bottom: 8px;
+    margin-bottom: var(--size-4-2);
     /* The whole card opens the edit form. */
     cursor: pointer;
   }
@@ -612,6 +617,7 @@ export const cardListStyles = `
 
   .ledger-card-more {
     width: 100%;
+    margin: 0;
   }
 
   /* Hidden layer holding an unwrapped copy of each visible row's pieces, used

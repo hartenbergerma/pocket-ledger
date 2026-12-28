@@ -12,7 +12,7 @@ module.exports = {
   transformIgnorePatterns: [
     '/node_modules/(?!(date-holidays|date-holidays-parser|date-chinese|date-easter|astronomia)/)',
   ],
-  moduleFileExtensions: ['js', 'ts', 'cjs'],
+  moduleFileExtensions: ['js', 'ts', 'tsx', 'cjs'],
   // The obsidian package has only types; the app provides the module at
   // runtime. Tests get a small stand-in instead.
   moduleNameMapper: {

@@ -1,4 +1,5 @@
 import { TagFilter } from './Tag';
+import { ensureVisible, keyboardOpen, revealOnFocus } from './viewport';
 import { Platform, setIcon } from 'obsidian';
 import React from 'react';
 import styled from 'styled-components';
@@ -29,9 +30,10 @@ const ToolbarStyle = styled.div`
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 4px 0 12px;
+  /* It begins the section with the lists, which it belongs to. */
+  margin: var(--size-4-6) 0 var(--size-4-2);
 
-  /* Round icon buttons, shared by the search and add controls. */
+  /* Square icon buttons, shared by the search and add controls. */
   .ledger-icon-button {
     display: inline-flex;
     align-items: center;
@@ -40,7 +42,7 @@ const ToolbarStyle = styled.div`
     height: 32px;
     padding: 0;
     margin: 0;
-    border-radius: 50%;
+    border-radius: var(--radius-m);
     flex-shrink: 0;
     -webkit-appearance: none;
     appearance: none;
@@ -69,17 +71,23 @@ const ToolbarStyle = styled.div`
   }
 
   .ledger-search {
+    display: flex;
     flex: 0 0 auto;
   }
 
+  /* As high as the icon buttons, so that it is level with the add button. */
   .ledger-search-bar {
-    display: inline-flex;
+    display: flex;
+    flex: 1 1 auto;
+    box-sizing: border-box;
+    min-width: 0;
+    height: 32px;
     align-items: center;
     gap: 6px;
-    padding: 2px 8px;
+    padding: 0 8px;
     background: var(--background-modifier-form-field);
     border: 1px solid var(--background-modifier-border);
-    border-radius: 6px;
+    border-radius: var(--radius-m);
   }
 
   .ledger-search-bar svg {
@@ -92,8 +100,9 @@ const ToolbarStyle = styled.div`
     background: transparent;
     width: 100%;
     min-width: 0;
+    height: 100%;
     margin: 0;
-    padding: 4px 0;
+    padding: 0;
   }
 
   .ledger-search-input:focus {
@@ -131,10 +140,6 @@ const ToolbarStyle = styled.div`
     max-width: 320px;
   }
 
-  &.ledger-toolbar-search-open .ledger-search-bar {
-    display: flex;
-  }
-
   /* The tag filter sits next to the search bar only if all of its pills fit
      there on one line: its flex basis is its unwrapped (one-line) width, so
      otherwise the whole filter moves to the line below, where it may shrink
@@ -155,12 +160,20 @@ const ToolbarStyle = styled.div`
     margin: 0 0 0 auto;
   }
 
-  /* Larger, easier touch targets for the round buttons on mobile. */
+  /* Larger, easier touch targets for the icon buttons on mobile. */
   &.ledger-toolbar-mobile .ledger-icon-button {
     width: 40px;
     height: 40px;
   }
+
+  &.ledger-toolbar-mobile .ledger-search-bar {
+    height: 40px;
+  }
 `;
+
+// The room kept below the search bar while the keyboard is up, so that the
+// first results show as well.
+const RESULTS_ROOM = 200;
 
 const SearchControl: React.FC<{
   open: boolean;
@@ -241,7 +254,7 @@ const SearchControl: React.FC<{
 };
 
 /**
- * AddButton renders a round button that opens the "Add to Ledger" form. It uses
+ * AddButton renders an icon button that opens the "Add to Ledger" form. It uses
  * the same "ledger" icon as the ribbon button in the Obsidian sidebar.
  */
 const AddButton: React.FC<{ onClick: () => void }> = ({
@@ -269,7 +282,7 @@ const AddButton: React.FC<{ onClick: () => void }> = ({
 
 /**
  * TransactionToolbar renders the controls above the transaction and recurring
- * lists: a round search/filter button on the left and a round "Add to Ledger" button on the
+ * lists: a search/filter button on the left and an "Add to Ledger" button on the
  * right. The search bar and the tag filter open when the button is pressed or
  * whenever the search holds something (e.g. after clicking a tag pill on a
  * card). The search is the only filter: clicking a filter pill adds or
@@ -294,6 +307,21 @@ export const TransactionToolbar: React.FC<{
     }
   }, [isEmpty]);
 
+  // Keep the search bar above the on-screen keyboard while typing in it.
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) {
+      return;
+    }
+    return revealOnFocus(root, () => {
+      const bar = root.querySelector<HTMLElement>('.ledger-search-bar');
+      if (bar?.contains(activeDocument.activeElement) && keyboardOpen()) {
+        ensureVisible(bar, RESULTS_ROOM);
+      }
+    });
+  }, []);
+
   const className = [
     'ledger-tx-toolbar',
     Platform.isMobile ? 'ledger-toolbar-mobile' : '',
@@ -312,7 +340,7 @@ export const TransactionToolbar: React.FC<{
   };
 
   return (
-    <ToolbarStyle className={className}>
+    <ToolbarStyle ref={rootRef} className={className}>
       <div className="ledger-toolbar-main">
         <SearchControl
           open={open}

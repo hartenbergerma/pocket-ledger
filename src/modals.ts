@@ -16,12 +16,20 @@ import ReactDOM from 'react-dom';
 
 export type Operation = 'new' | 'clone' | 'modify';
 
+/** LedgerModal is a dialog with the corners of the plugin (see styles.css). */
+abstract class LedgerModal extends Modal {
+  constructor(app: App) {
+    super(app);
+    this.modalEl.addClass('ledger-corners');
+  }
+}
+
 /**
  * ConfirmModal presents a simple confirmation dialog with a cancel and a
  * confirm button. The provided callback is only invoked if the user clicks the
  * confirm button.
  */
-export class ConfirmModal extends Modal {
+export class ConfirmModal extends LedgerModal {
   private readonly titleText: string;
   private readonly bodyText: string;
   private readonly confirmText: string;
@@ -84,7 +92,7 @@ export class ConfirmModal extends Modal {
  * StartOwnLedgerModal offers the two ways to replace the example ledger with
  * one's own: start from scratch, or paste a ledger one already has.
  */
-export class StartOwnLedgerModal extends Modal {
+export class StartOwnLedgerModal extends LedgerModal {
   private readonly onChoose: (choice: OwnLedgerStart) => void;
 
   constructor(app: App, onChoose: (choice: OwnLedgerStart) => void) {
@@ -119,13 +127,91 @@ export class StartOwnLedgerModal extends Modal {
   };
 }
 
+/** What to do about the accounts that have the old account prefix. */
+export type RenamePrefixChoice = 'rename' | 'setting' | 'cancel';
+
+/**
+ * RenamePrefixModal asks, after an account prefix was changed in the settings,
+ * whether to rename the accounts in the ledger file. onChoose is called once
+ * the dialog has closed; closing it without a choice cancels the change.
+ */
+export class RenamePrefixModal extends LedgerModal {
+  private readonly oldPrefix: string;
+  private readonly newPrefix: string;
+  private readonly preview: { count: number; merges: boolean };
+  private readonly onChoose: (choice: RenamePrefixChoice) => void;
+  private choice: RenamePrefixChoice = 'cancel';
+
+  constructor(
+    app: App,
+    oldPrefix: string,
+    newPrefix: string,
+    preview: { count: number; merges: boolean },
+    onChoose: (choice: RenamePrefixChoice) => void,
+  ) {
+    super(app);
+    this.oldPrefix = oldPrefix;
+    this.newPrefix = newPrefix;
+    this.preview = preview;
+    this.onChoose = onChoose;
+  }
+
+  public onOpen = (): void => {
+    const { count, merges } = this.preview;
+    this.titleEl.setText('Rename accounts');
+    const question = this.contentEl.createEl('p');
+    question.appendText('The ledger file contains accounts that start with ');
+    question.createEl('b', { text: this.oldPrefix });
+    question.appendText('. Rename them to start with ');
+    question.createEl('b', { text: this.newPrefix });
+    question.appendText(
+      `? This changes ${count} line${count === 1 ? '' : 's'}.`,
+    );
+    if (merges) {
+      const note = this.contentEl.createEl('p');
+      note.appendText('Accounts that start with ');
+      note.createEl('b', { text: this.newPrefix });
+      note.appendText(
+        ' already exist. Renaming cannot be undone by changing the prefix back.',
+      );
+    }
+    this.contentEl.createEl('p', {
+      text: 'It is recommended to back up the ledger file before renaming.',
+    });
+
+    const buttonContainer = this.contentEl.createDiv({
+      cls: 'modal-button-container',
+    });
+    const button = (
+      text: string,
+      choice: RenamePrefixChoice,
+      cls?: string,
+    ): void => {
+      buttonContainer
+        .createEl('button', { text, cls })
+        .addEventListener('click', () => {
+          this.choice = choice;
+          this.close();
+        });
+    };
+    button('Cancel', 'cancel');
+    button('Change setting only', 'setting');
+    button('Rename', 'rename', 'mod-cta');
+  };
+
+  public onClose = (): void => {
+    this.contentEl.empty();
+    this.onChoose(this.choice);
+  };
+}
+
 /**
  * RecurringAcceptModal lets the user add an occurrence of a recurring
  * transaction (adjusting its date) or skip the occurrence. In both cases the
  * schedule advances to its next regular occurrence; the chosen date only affects
  * the transaction that is written when adding.
  */
-export class RecurringAcceptModal extends Modal {
+export class RecurringAcceptModal extends LedgerModal {
   private readonly payee: string;
   private readonly total: string;
   private readonly defaultDate: string;
@@ -197,7 +283,7 @@ export class RecurringAcceptModal extends Modal {
   };
 }
 
-export class AddExpenseModal extends Modal {
+export class AddExpenseModal extends LedgerModal {
   private readonly plugin: LedgerPlugin;
   private readonly updater: LedgerModifier;
   private readonly operation: Operation;

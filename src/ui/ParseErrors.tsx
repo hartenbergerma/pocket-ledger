@@ -7,13 +7,15 @@ const ErrorDiv = styled.div`
   color: var(--text-error);
   background: var(--background-secondary);
   padding: 10px;
-  margin: 10px 10px 10px 0;
+  margin: 0 0 var(--size-4-2);
+  border-radius: var(--radius-m);
   cursor: pointer;
 `;
 const ErrorDetailsDiv = styled.div`
   background: var(--background-primary-alt);
-  padding: 20px;
-  margin: 10px;
+  padding: 10px;
+  margin: var(--size-4-2) 0 0;
+  border-radius: var(--radius-s);
 `;
 
 export const ParseErrors: React.FC<{

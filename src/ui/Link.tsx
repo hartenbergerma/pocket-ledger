@@ -42,7 +42,7 @@ const LinkPillStyle = styled.span`
   color: var(--text-muted);
   background: var(--background-secondary-alt);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
+  border-radius: var(--radius-s);
   white-space: nowrap;
   vertical-align: middle;
   font-weight: normal;
@@ -92,7 +92,7 @@ const LinkPillStyle = styled.span`
     flex-shrink: 0;
     margin-left: 1px;
     padding: 0 2px;
-    border-radius: 8px;
+    border-radius: var(--radius-s);
     cursor: pointer;
     opacity: 0.8;
   }

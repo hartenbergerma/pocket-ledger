@@ -123,6 +123,8 @@ export interface Expenseline {
   amount?: number;
   comment?: string;
   currency?: string;
+  /** The amount is left empty in the file; `amount` is derived from the others. */
+  derived?: true;
   reconcile: '' | '*' | '!';
 }
 
@@ -132,6 +134,8 @@ export interface EnhancedExpenseLine {
   comment?: string;
   currency?: string;
   dealiasedAccount: string;
+  /** The amount is left empty in the file; `amount` is derived from the others. */
+  derived?: true;
   reconcile: '' | '*' | '!';
 }
 
@@ -324,6 +328,7 @@ export const parse = (
               currency: line.currency,
               reconcile: line.reconcile,
               amount: line.amount || 0, // safe due to fillMissingAmount
+              derived: line.derived,
             };
           },
         );
@@ -500,24 +505,16 @@ export const parseAccountTypeTag = (
  * "Expenses". A trailing colon in the prefix is ignored, and an empty prefix
  * matches nothing.
  */
-const isUnderPrefix = (account: string, prefix: string): boolean => {
+export const isUnderPrefix = (account: string, prefix: string): boolean => {
   const name = prefix.replace(/:+$/, '');
   return name !== '' && (account === name || account.startsWith(`${name}:`));
 };
 
 /**
- * isEquityByName tells whether an account is named as equity, as hledger
- * recognises it: "Equity" or one of its subaccounts, in any capitals.
- */
-const isEquityByName = (account: string): boolean =>
-  /^equity(:|$)/i.test(account);
-
-/**
  * makeAccountTypeLookup creates a function which categorizes an account name.
  * Types declared on `account` directives take precedence and are inherited by
  * subaccounts, as in hledger. Accounts without a declared type fall back to
- * matching the account name prefixes from the plugin settings, and accounts
- * under "Equity" (which has no prefix setting) are equity.
+ * matching the account name prefixes from the plugin settings.
  */
 export const makeAccountTypeLookup = (
   accountDeclarations: AccountDeclaration[],
@@ -552,7 +549,7 @@ export const makeAccountTypeLookup = (
       return 'income';
     } else if (isUnderPrefix(account, settings.liabilityAccountsPrefix)) {
       return 'liability';
-    } else if (isEquityByName(account)) {
+    } else if (isUnderPrefix(account, settings.equityAccountsPrefix)) {
       return 'equity';
     }
     return 'unknown';
@@ -692,6 +689,7 @@ export const fillMissingAmount = (
   if (currency) {
     missingLine.currency = currency;
   }
+  missingLine.derived = true;
   missingLine.amount = roundCents(
     -1 *
       lines.reduce((prev, line, i): number => {

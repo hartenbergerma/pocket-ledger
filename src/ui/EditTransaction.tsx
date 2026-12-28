@@ -1,6 +1,6 @@
 import {
   INITIAL_BALANCES_PAYEE,
-  OPENING_BALANCES_ACCOUNT,
+  openingBalancesAccount,
 } from '../example-ledger';
 import { LedgerModifier } from '../file-interface';
 import {
@@ -10,7 +10,6 @@ import {
   accountToSave,
   Direction,
   directionOf,
-  equityFirst,
   FILL_FORM_EVENT,
   formatAmountInput,
   FormFill,
@@ -22,9 +21,10 @@ import {
   linesBalance,
   nextEmptyField,
   normalizeAmountInput,
+  openingBalancesFirst,
   otherDirection,
-  outgoingFirst,
   prefixSuggestions,
+  RESET_FORM_EVENT,
   resolveAccount,
   signedAmount,
   subcategoryHint,
@@ -80,8 +80,10 @@ import { TextSuggest } from './TextSuggest';
 import { InfoIcon, TimedNote } from './TimedNote';
 import {
   ensureVisible,
+  keyboardButtonShown,
   keyboardOpen,
   onVisibleAreaChange,
+  revealOnFocus,
   showAboveKeyboard,
 } from './viewport';
 import { Field, FieldArray, Form, Formik, FormikProps } from 'formik';
@@ -96,13 +98,14 @@ import React from 'react';
  *
  * A line is outgoing (money leaves its account) or incoming (money arrives
  * in it); its icon says which and switches it. Amounts have no sign, and the
- * one amount left empty balances the others. The form shows outgoing lines
- * first; switching a line does not move it. The file keeps incoming lines
- * first and outgoing lines last, as before.
+ * one amount left empty balances the others. A new form starts with an
+ * outgoing line; switching a line does not move it. The file keeps what was
+ * entered: the lines in the form's order, and an amount left empty stays empty,
+ * also when the transaction is edited again.
  *
  * Initial balances (the first transaction of an empty ledger, and any
- * transaction with one equity account) use the same form with a few parts
- * fixed: the equity account is the first line and cannot be changed (its
+ * transaction with one line on the opening balances account) use the same form
+ * with a few parts fixed: that line is the first and cannot be changed (its
  * amount balances the others), every other line needs its amount, and the
  * tag, repeat and attachment are left out.
  */
@@ -474,28 +477,36 @@ export const EditTransaction: React.FC<{
       }
     : props.initialState;
 
+  // The account initial balances are booked against, e.g. "Equity:Opening
+  // Balances".
+  const openingBalances = openingBalancesAccount(props.updater.settings);
+
   // Initial balances: the first transaction of an empty ledger, or one with
-  // an equity account. Decided once, as the form opens.
+  // the opening balances account. Decided once, as the form opens.
   const [initialBalances] = React.useState<boolean>(() =>
     recurringEdit
       ? false
       : props.operation === 'new'
         ? ledgerIsEmpty(props.txCache)
-        : isInitialBalancesTransaction(effectiveInitial, accountType),
+        : isInitialBalancesTransaction(effectiveInitial, openingBalances),
   );
   // The equity line of initial balances, the first line, cannot be changed.
   const isLocked = (index: number): boolean => initialBalances && index === 0;
 
-  const isEquityLine = (line: Line): boolean =>
-    accountType(dealiasAccount(line.account, props.txCache.aliases)) ===
-    'equity';
+  const isOpeningLine = (line: Line): boolean =>
+    dealiasAccount(line.account, props.txCache.aliases) === openingBalances;
   const fileLines: Line[] = effectiveInitial.value.expenselines
     .filter((line): line is EnhancedExpenseLine => 'account' in line)
     .map((line, i): Line => ({
       id: i,
       dir: directionOf(line.amount),
       account: line.account,
-      amount: Math.abs(line.amount).toFixed(2),
+      // An amount the file leaves out stays empty, so that it follows the
+      // others. Initial balances need the amount of every account.
+      amount:
+        line.derived && !initialBalances
+          ? ''
+          : Math.abs(line.amount).toFixed(2),
       comment: line.comment || '',
       reconcile: line.reconcile,
       currency: line.currency,
@@ -503,13 +514,13 @@ export const EditTransaction: React.FC<{
   const initialLines: Line[] = isNew
     ? initialBalances
       ? [
-          { ...emptyLine(0, 'out'), account: OPENING_BALANCES_ACCOUNT },
+          { ...emptyLine(0, 'out'), account: openingBalances },
           emptyLine(1, 'in'),
         ]
       : [emptyLine(0, 'out'), emptyLine(1, 'in')]
     : initialBalances
-      ? equityFirst(fileLines, isEquityLine)
-      : outgoingFirst(fileLines);
+      ? openingBalancesFirst(fileLines, isOpeningLine)
+      : fileLines;
 
   // How account names are checked and read (see accountNameError).
   const nameContext: AccountNameContext = {
@@ -709,30 +720,33 @@ export const EditTransaction: React.FC<{
     }
   }, []);
 
-  /* ----- The tour's example: filled in on request ----- */
+  /* ----- The tour's example: filled in, or the form reset, on request ----- */
 
   React.useEffect(() => {
     const root = rootRef.current;
     if (!root) {
       return;
     }
+    // Leaves the field being typed in first (a suggestion field commits its
+    // text then), which also closes the on-screen keyboard.
+    const afterLeavingField = (
+      change: (formik: FormikProps<Values>) => void,
+    ): void => {
+      (activeDocument.activeElement as HTMLElement | null)?.blur();
+      window.setTimeout(() => {
+        if (formikRef.current) {
+          change(formikRef.current);
+        }
+      }, 0);
+    };
     const onFill = (e: Event): void => {
       const fill = (e as CustomEvent<FormFill>).detail;
       if (!fill || initialBalances) {
         return;
       }
-      // An empty fill (the tour going back) leaves the lines to autofill
-      // again, as in a new form.
-      accountsTouched.current = fill.lines.some((l) => l.account !== '');
+      accountsTouched.current = true;
       lastAutofill.current = '';
-      // Leave the field being typed in first (a suggestion field commits
-      // its text then), and close the on-screen keyboard.
-      (activeDocument.activeElement as HTMLElement | null)?.blur();
-      window.setTimeout(() => {
-        const formik = formikRef.current;
-        if (!formik) {
-          return;
-        }
+      afterLeavingField((formik) => {
         void formik.setValues({
           ...formik.values,
           payee: fill.payee,
@@ -742,10 +756,31 @@ export const EditTransaction: React.FC<{
             amount: l.amount,
           })),
         });
-      }, 0);
+      });
+    };
+    const onReset = (): void => {
+      afterLeavingField((formik) => {
+        // The lines are left to autofill again, as in a new form.
+        accountsTouched.current = !isNew;
+        lastAutofill.current = '';
+        repeatFollowsDate.current = false;
+        setMemosOpen(false);
+        setMemoShown(
+          new Set(
+            initialLines.filter((l) => l.comment !== '').map((l) => l.id),
+          ),
+        );
+        setScheduleEdits(0);
+        setFlip(null);
+        formik.resetForm();
+      });
     };
     root.addEventListener(FILL_FORM_EVENT, onFill);
-    return () => root.removeEventListener(FILL_FORM_EVENT, onFill);
+    root.addEventListener(RESET_FORM_EVENT, onReset);
+    return () => {
+      root.removeEventListener(FILL_FORM_EVENT, onFill);
+      root.removeEventListener(RESET_FORM_EVENT, onReset);
+    };
   }, []);
 
   /* ----- Layout: roomier when the form itself is wide enough ----- */
@@ -799,25 +834,25 @@ export const EditTransaction: React.FC<{
           : 0;
       ensureVisible(target, reserve);
     };
-    const onFocusIn = (): void => {
-      // Once now and once more after the keyboard has finished opening.
-      window.setTimeout(reveal, 60);
-      window.setTimeout(reveal, 400);
-    };
-    root.addEventListener('focusin', onFocusIn);
-    const stop = onVisibleAreaChange(reveal);
-    return () => {
-      root.removeEventListener('focusin', onFocusIn);
-      stop();
-    };
+    return revealOnFocus(root, reveal);
+  }, []);
+
+  // Whether the buttons make room for the "x" that Obsidian's iPhone app shows
+  // above the keyboard.
+  const [besideKeyboardButton, setBesideKeyboardButton] =
+    React.useState(keyboardButtonShown);
+  React.useEffect(() => {
+    const update = (): void => setBesideKeyboardButton(keyboardButtonShown());
+    update();
+    return onVisibleAreaChange(update);
   }, []);
 
   /* ----- Autofill ----- */
 
   /**
    * autofillAccounts fills the lines from the most recent transaction with
-   * the same payee: its accounts, outgoing or incoming as they were, without
-   * amounts. Only for new transactions, and only as long as the user has not
+   * the same payee: its accounts in their order, outgoing or incoming as they
+   * were, without amounts. Only for new transactions, and only as long as the user has not
    * changed the lines themselves. With no match, lines that came from an
    * earlier autofill are cleared again.
    */
@@ -844,12 +879,10 @@ export const EditTransaction: React.FC<{
       }
       return;
     }
-    const lines = outgoingFirst(
-      postings.map((p, i): Line => ({
-        ...emptyLine(i, directionOf(p.amount)),
-        account: p.account,
-      })),
-    );
+    const lines = postings.map((p, i): Line => ({
+      ...emptyLine(i, directionOf(p.amount)),
+      account: p.account,
+    }));
     // Always keep at least two lines.
     formik.setFieldValue(
       'lines',
@@ -863,12 +896,18 @@ export const EditTransaction: React.FC<{
 
   // Every account field offers the same list, with the account prefixes
   // themselves, so there is something to pick before the ledger has
-  // accounts. Equity accounts are left out: only the initial balances use
-  // them, and there the equity line is fixed.
+  // accounts. The opening balances account is left out: only the initial
+  // balances use it, and there its line is fixed.
   const prefixes = nameContext.prefixes;
   const allAccounts = union(
-    props.txCache.accounts.filter((a) => accountType(a) !== 'equity'),
-    prefixSuggestions(prefixes, ['asset', 'liability', 'income', 'expense']),
+    props.txCache.accounts.filter((a) => a !== openingBalances),
+    prefixSuggestions(prefixes, [
+      'asset',
+      'liability',
+      'income',
+      'expense',
+      'equity',
+    ]),
   );
   // Initial balances are only entered for asset and liability accounts.
   const assetsAndLiabilities = union(
@@ -991,7 +1030,14 @@ export const EditTransaction: React.FC<{
           return errors;
         }}
         onSubmit={async (submitted) => {
-          const { amounts, kind } = analyse(submitted);
+          const { balance, amounts, kind } = analyse(submitted);
+          // The line whose amount was left empty, if any. For initial balances
+          // it is the equity line, which cannot be typed.
+          const derivedIndex = initialBalances
+            ? 0
+            : balance.state === 'balanced'
+              ? balance.fill?.index
+              : undefined;
           // Work on a copy. New accounts get their prefix's capitals
           // (accountToSave).
           const values: Values = {
@@ -1003,24 +1049,17 @@ export const EditTransaction: React.FC<{
                 : accountToSave(l.account, nameContext),
             })),
           };
-          // Every line with its amount as written to the file, in the file's
-          // order: incoming lines first, outgoing lines last. The equity line
-          // of initial balances comes last, as before.
+          // Every line with its signed amount, in the form's order.
           const withAmounts = values.lines.map((line, i) => ({
             line,
             amount: amounts[i],
           }));
-          const ordered = initialBalances
-            ? [...withAmounts.slice(1), withAmounts[0]]
-            : [
-                ...withAmounts.filter((l) => l.amount >= 0),
-                ...withAmounts.filter((l) => l.amount < 0),
-              ];
-          const expenselines: EnhancedExpenseLine[] = ordered.map(
-            ({ line, amount }) => ({
+          const expenselines: EnhancedExpenseLine[] = withAmounts.map(
+            ({ line, amount }, i) => ({
               account: line.account,
               dealiasedAccount: line.account,
               amount,
+              derived: i === derivedIndex ? true : undefined,
               reconcile: line.reconcile,
               comment: line.comment.trim() || undefined,
               currency: line.currency,
@@ -1793,7 +1832,11 @@ export const EditTransaction: React.FC<{
               ) : null}
 
               {/* Row 5: buttons. */}
-              <div className="ledger-form-actions">
+              <div
+                className={`ledger-form-actions${
+                  besideKeyboardButton ? ' is-beside-keyboard-button' : ''
+                }`}
+              >
                 {deleteButton}
                 <span className="ledger-grow" />
                 {wide ? (

@@ -1,8 +1,12 @@
 import {
   Area,
+  barPosition,
+  cardArea,
   CardPosition,
   GAP,
+  HEADER_FALLBACK,
   intersects,
+  leavesRoomForList,
   MARGIN,
   mergeRects,
   placeCard,
@@ -13,7 +17,12 @@ import {
   stepAfter,
   unionRect,
 } from './tour-engine';
-import { scrollParent, TOUR_CARD_MOVED, visibleBounds } from './viewport';
+import {
+  keyboardOpen,
+  scrollParent,
+  TOUR_CARD_MOVED,
+  visibleBounds,
+} from './viewport';
 import { setIcon } from 'obsidian';
 import React from 'react';
 
@@ -41,8 +50,11 @@ export interface TourStep {
    * only once it has stopped holding and holds again.
    */
   doneWhen?: () => boolean;
-  /** Runs when Back returns to this step, e.g. to undo what was done in it. */
-  onBackInto?: () => void;
+  /**
+   * Runs when the tour moves to this step, forwards or with Back, e.g. to undo
+   * what was done before. Not when it is taken up again at this step.
+   */
+  onEnter?: () => void;
   /**
    * The main button. Defaults to "Next" (or "Done" on the last step); `run`
    * does something instead of moving on (the step's doneWhen then moves on).
@@ -57,8 +69,20 @@ export interface TourStep {
   /** Where the card goes first if it fits (default: below the target). */
   prefer?: 'below' | 'above' | 'right' | 'left';
   /**
-   * On phones, once the user types in a field (the keyboard leaves little
-   * room), the card turns into a slim bar at the top of the screen that
+   * Without a highlight: put the card at the top of the view, at its end,
+   * rather than in the middle of what the user is reading or editing.
+   */
+  atTop?: boolean;
+  /**
+   * What the step needs that is gone when the tour is taken up again later
+   * (see Tutorial), such as the add form. It is called repeatedly, brings that
+   * back, and returns true once it is there.
+   */
+  restore?: () => boolean;
+  /**
+   * On phones once the user types in a field (the keyboard leaves little
+   * room), and on tablets once the card leaves the field's suggestions too
+   * little room, the card turns into a slim bar at the top of the screen that
    * shows only this, e.g. what to enter in that field (default: the step's
    * title). A tap on the bar, Enter in the field or a suggestion picked for
    * it leaves the field (closing the keyboard) and shows the whole card
@@ -152,9 +176,8 @@ const cssPx = (doc: Document, name: string): number => {
 };
 
 /**
- * visibleArea is the part of the window the card may use: above the
- * on-screen keyboard and, on phones, clear of the status bar and the home
- * indicator.
+ * visibleArea is the part of the window the user can see: above the on-screen
+ * keyboard and, on phones, clear of the status bar and the home indicator.
  */
 const visibleArea = (doc: Document, win: Window): Area => {
   const bounds = visibleBounds();
@@ -168,6 +191,32 @@ const visibleArea = (doc: Document, win: Window): Area => {
     ),
   };
 };
+
+/** Where an element is on the page, whether it is visible there or not. */
+const layoutRect = (el: Element | null): Rect | null => {
+  const r = el?.getBoundingClientRect();
+  return r && r.width > 0 && r.height > 0 ? r : null;
+};
+
+/**
+ * cardAreaIn is the part of the visible area the card may use. On phones and
+ * tablets it leaves out Obsidian's header and navigation bar: newer versions
+ * draw their buttons above the page, so they would cover the card. The page
+ * then still holds both, invisible, in the same place.
+ */
+const cardAreaIn = (
+  screen: Area,
+  doc: Document,
+  header: Element | null,
+): Area =>
+  doc.body.hasClass('is-mobile')
+    ? cardArea(
+        screen,
+        layoutRect(header),
+        // The navigation bar is gone while the keyboard is up.
+        keyboardOpen() ? null : layoutRect(doc.querySelector('.mobile-navbar')),
+      )
+    : screen;
 
 const inTour = (el: Element): boolean => !!el.closest('.ledger-tour');
 
@@ -230,18 +279,27 @@ export const Tour: React.FC<{
   progress?: boolean;
   /** Offer "Skip tour" on the first step. Default: true. */
   skippable?: boolean;
+  /** The step to start at, by index. Default: the first. */
+  startAt?: number;
+  /** Told the id of each step as it is shown. */
+  onStep?: (id: string) => void;
+  /** The header of the view the tour is about, which the card keeps clear of. */
+  header?: () => Element | null;
 }> = ({
   steps,
   doc,
   onEnd,
   progress = true,
   skippable = true,
+  startAt = 0,
+  onStep,
+  header,
 }): JSX.Element => {
   const win = doc.defaultView ?? window;
   // Obsidian switches between its phone and tablet layouts as the window
   // changes size, so look at the page rather than at the device.
   const compact = doc.body.hasClass('is-phone') || win.innerWidth < 500;
-  const [index, setIndex] = React.useState(0);
+  const [index, setIndex] = React.useState(startAt);
   // Re-render whenever the page moved under the tour.
   const [, setLayoutVersion] = React.useState(0);
   const direction = React.useRef<1 | -1>(1);
@@ -273,6 +331,10 @@ export const Tour: React.FC<{
 
   const step = steps[index];
 
+  React.useEffect(() => {
+    onStep?.(step.id);
+  }, [step.id, onStep]);
+
   const go = React.useCallback(
     (dir: 1 | -1): void => {
       direction.current = dir;
@@ -285,9 +347,7 @@ export const Tour: React.FC<{
         return;
       }
       cameBack.current = dir === -1;
-      if (dir === -1) {
-        steps[next].onBackInto?.();
-      }
+      steps[next].onEnter?.();
       setShort(false);
       windowsAtStart.current = openWindows(doc);
       setIndex(next);
@@ -297,13 +357,14 @@ export const Tour: React.FC<{
 
   const targets = (step.targets?.() ?? []).filter(isShown);
   const rects = targets.map((el) => toRect(el.getBoundingClientRect()));
-  const area = visibleArea(doc, win);
+  const screen = visibleArea(doc, win);
+  const area = cardAreaIn(screen, doc, header?.() ?? null);
   // A step whose target is somewhere else (another tab, scrolled away) shows
   // only its card, without dimming the page.
   const wantsTarget = step.targets !== undefined;
   // Elements side by side get one ring rather than two crossing ones.
   const onScreen = mergeRects(
-    rects.filter((r) => intersects(r, area)),
+    rects.filter((r) => intersects(r, screen)),
     RING_MERGE_GAP,
   );
   const dim = !wantsTarget || onScreen.length > 0;
@@ -329,7 +390,7 @@ export const Tour: React.FC<{
   const openRects = mergeRects(
     usable
       .map((el) => toRect(el.getBoundingClientRect()))
-      .filter((r) => intersects(r, area)),
+      .filter((r) => intersects(r, screen)),
     RING_MERGE_GAP,
   );
   const clearRects = mergeRects([...rings, ...openRects], RING_MERGE_GAP);
@@ -511,7 +572,7 @@ export const Tour: React.FC<{
         active.blur();
         setShort(false);
       }
-      // It stays short until the user taps the card.
+      // It stays short until the user taps the card. (On tablets, see fitRef.)
       const typingIn = compact ? typingField(doc) : null;
       if (
         typingIn &&
@@ -519,7 +580,8 @@ export const Tour: React.FC<{
       ) {
         setShort(true);
       }
-      const now = visibleArea(doc, win);
+      const visible = visibleArea(doc, win);
+      const now = [visible, cardAreaIn(visible, doc, header?.() ?? null)];
       const key = JSON.stringify([
         [
           ...(step.targets?.() ?? []).filter(isShown),
@@ -560,7 +622,7 @@ export const Tour: React.FC<{
       doc.removeEventListener('focusin', look);
       doc.removeEventListener('input', look);
     };
-  }, [step, go, doc, win, compact]);
+  }, [step, go, doc, win, compact, header]);
 
   // Bring the step's highlighted part into view when the step starts: all of
   // it, centred, or its top if it is too tall.
@@ -575,10 +637,10 @@ export const Tour: React.FC<{
       // What shows of the page that scrolls it (the dashboard below its
       // header, the form), not just of the window.
       const parent = scrollParent(first);
-      const screen = visibleArea(doc, win);
+      const free = cardAreaIn(visibleArea(doc, win), doc, header?.() ?? null);
       const clip = parent?.getBoundingClientRect();
-      const top = Math.max(screen.top, clip?.top ?? -Infinity);
-      const bottom = Math.min(screen.bottom, clip?.bottom ?? Infinity);
+      const top = Math.max(free.top, clip?.top ?? -Infinity);
+      const bottom = Math.min(free.bottom, clip?.bottom ?? Infinity);
       if (r.top >= top + MARGIN && r.top + r.height <= bottom - MARGIN) {
         return;
       }
@@ -594,7 +656,7 @@ export const Tour: React.FC<{
       }
     }, 60);
     return () => win.clearTimeout(id);
-  }, [step, doc, win]);
+  }, [step, doc, win, header]);
 
   React.useEffect(() => {
     if (closeRef.current) {
@@ -614,7 +676,7 @@ export const Tour: React.FC<{
   const size: Size | null =
     cardHeight === null ? null : { width: CARD_WIDTH, height: cardHeight };
   const place = (anchor: Rect | null): CardPosition | null =>
-    size ? placeCard(anchor, size, area, compact, step.prefer) : null;
+    size ? placeCard(anchor, size, area, compact, step.prefer, screen) : null;
   const field = typingField(doc);
   const fieldRect = field ? toRect(field.getBoundingClientRect()) : null;
   // On a phone, while the user types in a field of the highlighted part, the
@@ -641,16 +703,28 @@ export const Tour: React.FC<{
     position = place(compact ? fieldRect : unionRect([...onScreen, fieldRect]));
   }
 
-  // The slim bar sits at the top of the visible area.
+  if (position && step.atTop && onScreen.length === 0) {
+    // On phones and tablets the area starts below the header already.
+    const head = layoutRect(header?.() ?? null);
+    const top = doc.body.hasClass('is-mobile')
+      ? area.top
+      : head
+        ? head.top + head.height
+        : area.top + HEADER_FALLBACK;
+    const right = head ? head.left + head.width : area.right;
+    position = {
+      ...position,
+      left: compact
+        ? position.left
+        : Math.max(area.left + MARGIN, right - MARGIN - position.width),
+      top: top + MARGIN,
+    };
+  }
+
   const shortened = short;
   shortNow.current = shortened;
   if (shortened) {
-    position = {
-      left: area.left + MARGIN,
-      top: area.top + MARGIN,
-      width: area.right - area.left - 2 * MARGIN,
-      placement: 'over',
-    };
+    position = barPosition(area, compact);
   }
 
   // Suggestion lists keep clear of the card (see TextSuggest): tell them
@@ -686,6 +760,38 @@ export const Tour: React.FC<{
     }
   };
 
+  // Whether, on a tablet, the whole card covers the field being typed in or
+  // leaves its suggestions too little room.
+  const cardInTheWay = (): boolean => {
+    if (!field || !position || !size || cardMakesWay) {
+      return false;
+    }
+    if (!field.matches(FORM_FIELD) && step.whileTyping === undefined) {
+      return false;
+    }
+    const card: Rect = {
+      left: position.left,
+      top: position.top,
+      width: position.width,
+      height: size.height,
+    };
+    // The list lines up with the whole field (see TextSuggest).
+    const box = (
+      field.closest('.ledger-field') ?? field
+    ).getBoundingClientRect();
+    const covered = intersects(box, {
+      left: card.left,
+      top: card.top,
+      right: card.left + card.width,
+      bottom: card.top + card.height,
+    });
+    return (
+      covered ||
+      (field.closest('.ledger-suggest-input') !== null &&
+        !leavesRoomForList(box, card, screen))
+    );
+  };
+
   // On a phone with the keyboard up, the card may find no room above or below
   // its target and cover it. Then scroll the page so that both fit, once the
   // page has settled (the form scrolls the focused field into view itself) and
@@ -694,6 +800,11 @@ export const Tour: React.FC<{
   fitRef.current = (): void => {
     if (shortened) {
       fitBelowBar();
+      return;
+    }
+    if (!compact && doc.body.hasClass('is-mobile') && cardInTheWay()) {
+      stableLooks.current = 0;
+      setShort(true);
       return;
     }
     if (

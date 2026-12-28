@@ -144,7 +144,7 @@ const RecurringPillStyle = styled.span`
   color: var(--text-muted);
   background: var(--background-secondary-alt);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
+  border-radius: var(--radius-s);
   white-space: nowrap;
   vertical-align: middle;
   font-weight: normal;
@@ -166,7 +166,7 @@ const RecurringPillStyle = styled.span`
     flex-shrink: 0;
     margin-left: 1px;
     padding: 0 2px;
-    border-radius: 8px;
+    border-radius: var(--radius-s);
     cursor: pointer;
     opacity: 0.8;
   }
@@ -206,7 +206,7 @@ const RecurringPillStyle = styled.span`
 `;
 
 /**
- * RecurringPill renders a small rounded pill with the recurring icon and an
+ * RecurringPill renders a small pill with the recurring icon and an
  * optional label, mirroring how tags are displayed. When onClick is provided it
  * behaves as a button (e.g. to edit the recurrence or filter by it), and when
  * onRemove is provided it shows an "×" to clear the recurrence.

@@ -8,6 +8,7 @@ import { accountPrefixes } from './form-utils';
 import { LedgerView, LedgerViewType } from './ledgerview';
 import type LedgerPlugin from './main';
 import { StartOwnLedgerModal } from './modals';
+import { openObsidianSettings } from './obsidian-settings';
 import { untypedAccounts } from './transaction-utils';
 import { Tour, TourStep } from './ui/Tour';
 import {
@@ -29,6 +30,13 @@ const START_DELAY = 400;
 /** How often a tour about to start checks whether a window has closed, in ms. */
 const WINDOW_CHECK = 500;
 
+/** Where the id of the step part 1 is at is kept, per vault and device. */
+const STEP_KEY = 'pocket-ledger-tutorial-step';
+
+/** How long a step taken up again may take to bring back what it needs, in ms. */
+const RESTORE_TIMEOUT = 2000;
+const RESTORE_CHECK = 100;
+
 /** The two ways to start one's own ledger from the example. */
 export type OwnLedgerStart = 'scratch' | 'paste';
 
@@ -37,6 +45,11 @@ export type OwnLedgerStart = 'scratch' | 'paste';
  * rather than to the dashboard: a tour goes on while the add form is open and
  * while the ledger file is shown as text, and the dashboard redrawing (e.g.
  * after saving a transaction) must not restart it.
+ *
+ * When the user leaves the ledger or closes Obsidian during part 1, it goes on
+ * at the same step the next time the dashboard shows. The step is kept on the
+ * device rather than in the settings, which may be synced: a phone and a tablet
+ * can each be at a step of their own.
  *
  * Part 1 is the dashboard tour (see ui/tutorialSteps.tsx), shown the first
  * time the dashboard opens, on the example ledger if the file is blank. On the
@@ -51,6 +64,8 @@ export class Tutorial {
   private root: HTMLElement | null = null;
   // The leaf a tour follows (part 1, pasting); null for a card on its own.
   private leaf: WorkspaceLeaf | null = null;
+  // Whether that tour is part 1, which can be taken up again.
+  private partOne = false;
   // A part 1 tour about to start: its timer, in the leaf's window.
   private pending: number | null = null;
   private pendingWin: Window | null = null;
@@ -59,11 +74,16 @@ export class Tutorial {
   // The tour was asked for (the command) while accounts had no type: it
   // starts once they all have one.
   private requested = false;
+  // Counts the attempts to start part 1: only the latest goes through.
+  private attempts = 0;
 
   constructor(plugin: LedgerPlugin) {
     this.plugin = plugin;
     plugin.registerEvent(
-      plugin.app.workspace.on('layout-change', this.stopIfLeafGone),
+      plugin.app.workspace.on('layout-change', this.onLeavesChange),
+    );
+    plugin.registerEvent(
+      plugin.app.workspace.on('active-leaf-change', this.onLeavesChange),
     );
     plugin.register(() => this.stop());
   }
@@ -74,9 +94,9 @@ export class Tutorial {
 
   /**
    * maybeStart starts part 1 in `leaf` the first time the dashboard is shown,
-   * until the user has finished or closed it once, or when it was asked for
-   * while accounts had no type. While accounts have no type the dashboard
-   * shows only what to do about them, so the tour waits.
+   * until the user has finished or closed it once, when it was left halfway,
+   * or when it was asked for while accounts had no type. While accounts have no
+   * type the dashboard shows only what to do about them, so the tour waits.
    */
   public maybeStart(leaf: WorkspaceLeaf): void {
     if (
@@ -84,7 +104,9 @@ export class Tutorial {
       this.pending !== null ||
       this.preparing ||
       this.hasUntypedAccounts() ||
-      (!this.requested && this.plugin.settings.tutorialIndex === TUTORIAL_DONE)
+      (!this.requested &&
+        this.savedStep() === null &&
+        this.plugin.settings.tutorialIndex === TUTORIAL_DONE)
     ) {
       return;
     }
@@ -95,7 +117,8 @@ export class Tutorial {
    * startSoon starts part 1 in `leaf` once the dashboard has drawn, and not
    * behind a window such as the settings. A blank ledger file is filled with
    * the example first, for the tour to show. While accounts have no type, it
-   * starts later instead (see maybeStart).
+   * starts later instead (see maybeStart). It goes on at the step it was left
+   * at, if any (see reset).
    */
   public startSoon(leaf: WorkspaceLeaf): void {
     if (this.hasUntypedAccounts()) {
@@ -105,8 +128,12 @@ export class Tutorial {
     const win = leaf.view.containerEl.win;
     this.cancelPending();
     this.preparing = true;
+    const current = ++this.attempts;
     this.prepareLedger()
       .then((isExample) => {
+        if (current !== this.attempts) {
+          return;
+        }
         this.preparing = false;
         const attempt = (): void => {
           this.pending = null;
@@ -124,14 +151,16 @@ export class Tutorial {
             !this.hasUntypedAccounts()
           ) {
             this.requested = false;
-            this.start(leaf, isExample);
+            this.start(leaf, isExample, win);
           }
         };
         this.pendingWin = win;
         this.pending = win.setTimeout(attempt, START_DELAY);
       })
       .catch((e) => {
-        this.preparing = false;
+        if (current === this.attempts) {
+          this.preparing = false;
+        }
         console.error('ledger: could not start the tutorial', e);
       });
   }
@@ -143,6 +172,15 @@ export class Tutorial {
     }
     this.root = null;
     this.leaf = null;
+  }
+
+  /** reset ends a tour going on, and lets part 1 start from the beginning. */
+  public reset(): void {
+    this.attempts++;
+    this.preparing = false;
+    this.cancelPending();
+    this.stop();
+    this.saveStep(null);
   }
 
   /**
@@ -198,8 +236,17 @@ export class Tutorial {
         return;
       }
       const doc = activeDocument;
-      this.run([ledgerReadyStep(doc, Platform.isMobile)], doc, null, () =>
-        this.stop(),
+      this.run(
+        [
+          ledgerReadyStep(
+            doc,
+            Platform.isMobile,
+            () => this.plugin.sidebarButtons.add,
+          ),
+        ],
+        doc,
+        null,
+        () => this.stop(),
       );
     }, START_DELAY);
   }
@@ -250,25 +297,48 @@ export class Tutorial {
     doc: Document,
     leaf: WorkspaceLeaf | null,
     onEnd: (completed: boolean) => void,
-    tour = false,
+    tour?: { startAt: number; onStep: (id: string) => void },
   ): void {
     this.stop();
     this.leaf = leaf;
-    this.root = doc.body.createDiv({ cls: 'ledger-tour' });
+    this.partOne = !!tour;
+    this.root = doc.body.createDiv({ cls: 'ledger-tour ledger-corners' });
     ReactDOM.render(
       React.createElement(Tour, {
         steps,
         doc,
         onEnd,
         // Cards outside the dashboard tour stand on their own.
-        progress: tour,
-        skippable: tour,
+        progress: !!tour,
+        skippable: !!tour,
+        startAt: tour?.startAt,
+        onStep: tour?.onStep,
+        header: () => this.viewHeader(leaf),
       }),
       this.root,
     );
   }
 
-  private start(leaf: WorkspaceLeaf, isExample: boolean): void {
+  /**
+   * viewHeader finds the header above the dashboard (or the view in use),
+   * which cards keep clear of. It is not part of Obsidian's API: without it,
+   * they leave room for one.
+   */
+  private viewHeader(leaf: WorkspaceLeaf | null): Element | null {
+    const view = (leaf ?? this.plugin.app.workspace.getMostRecentLeaf())?.view;
+    return view?.containerEl.querySelector('.view-header') ?? null;
+  }
+
+  private savedStep(): string | null {
+    const id: unknown = this.plugin.app.loadLocalStorage(STEP_KEY);
+    return typeof id === 'string' ? id : null;
+  }
+
+  private saveStep(id: string | null): void {
+    this.plugin.app.saveLocalStorage(STEP_KEY, id);
+  }
+
+  private start(leaf: WorkspaceLeaf, isExample: boolean, win: Window): void {
     const settings = this.plugin.settings;
     const ledgerFile = settings.ledgerFile;
     const steps = tutorialSteps({
@@ -288,13 +358,64 @@ export class Tutorial {
           (a) => a.toLocaleLowerCase() === name,
         );
       },
+      textButton: () =>
+        leaf.view instanceof LedgerView ? leaf.view.textButton : null,
+      ribbonButtons: () => [
+        this.plugin.sidebarButtons.add,
+        this.plugin.sidebarButtons.dashboard,
+      ],
+      showAsText: () => {
+        if (leaf.view instanceof LedgerView) {
+          void leaf.view.leaveForText();
+        }
+      },
+      showDashboard: () => this.plugin.showDashboard(leaf),
+      openObsidianSettings: (tab, page) => {
+        openObsidianSettings(this.plugin.app, tab, page);
+      },
     });
-    this.run(steps, leaf.view.containerEl.doc, leaf, this.endPartOne, true);
+    const run = (startAt: number): void => {
+      this.run(steps, leaf.view.containerEl.doc, leaf, this.endPartOne, {
+        startAt,
+        // While the user leaves, steps may pass that no longer apply.
+        onStep: (id) => {
+          if (this.showsLedger(leaf) && leaf.view.containerEl.isShown()) {
+            this.saveStep(id);
+          }
+        },
+      });
+    };
+
+    const saved = steps.findIndex((s) => s.id === this.savedStep());
+    const restore = saved > 0 ? steps[saved].restore : undefined;
+    if (!restore) {
+      run(resumeIndex(steps, saved));
+      return;
+    }
+    // Bring back what the step needs (the form) before showing it.
+    const deadline = Date.now() + RESTORE_TIMEOUT;
+    const attempt = (): void => {
+      this.pending = null;
+      this.pendingWin = null;
+      if (!this.showsLedger(leaf) || !leaf.view.containerEl.isShown()) {
+        return;
+      }
+      if (restore()) {
+        run(saved);
+      } else if (Date.now() >= deadline) {
+        run(resumeIndex(steps, saved));
+      } else {
+        this.pendingWin = win;
+        this.pending = win.setTimeout(attempt, RESTORE_CHECK);
+      }
+    };
+    attempt();
   }
 
   // Finished or closed: part 1 does not come back on its own.
   private readonly endPartOne = (): void => {
     this.stop();
+    this.saveStep(null);
     this.plugin.settings.tutorialIndex = TUTORIAL_DONE;
     void this.plugin.saveData(this.plugin.settings);
   };
@@ -312,8 +433,7 @@ export class Tutorial {
     if (!file) {
       return;
     }
-    this.stop();
-    this.cancelPending();
+    this.reset();
     // First, or the dashboard redrawing for the emptied file would fill it
     // with the example again (part 1 not done, file blank).
     const settings = this.plugin.settings;
@@ -344,32 +464,63 @@ export class Tutorial {
       leaf.view instanceof MarkdownView && leaf.view.file?.path === ledgerFile;
     const steps = pasteSteps({
       leaf,
-      mobile: Platform.isMobile,
       isDashboard: () => leaf.view.getViewType() === LedgerViewType,
       isRawLedger,
       hasText: () =>
         leaf.view instanceof MarkdownView &&
         leaf.view.editor.getValue().trim() !== '',
+      showDashboard: () => this.plugin.showDashboard(leaf),
     });
     window.setTimeout(() => {
       this.run(steps, leaf.view.containerEl.doc, leaf, () => this.stop());
     }, START_DELAY);
   }
 
-  // The tour's leaf was closed, or shows something other than the ledger:
-  // drop the tour. Part 1 starts again the next time the dashboard opens.
-  private readonly stopIfLeafGone = (): void => {
+  /** Whether `leaf` shows the ledger, as the dashboard or as text. */
+  private showsLedger(leaf: WorkspaceLeaf): boolean {
+    const view = leaf.view;
+    return (
+      view.containerEl.isConnected &&
+      (view.getViewType() === LedgerViewType ||
+        (view instanceof MarkdownView &&
+          view.file?.path === this.plugin.settings.ledgerFile))
+    );
+  }
+
+  // The tour's leaf was closed, or shows something other than the ledger: drop
+  // the tour. Part 1 also goes while its tab is in the background, and goes on
+  // as soon as a dashboard shows again.
+  private readonly onLeavesChange = (): void => {
     const leaf = this.leaf;
-    if (!leaf) {
+    if (leaf) {
+      if (
+        !this.showsLedger(leaf) ||
+        (this.partOne && !leaf.view.containerEl.isShown())
+      ) {
+        this.stop();
+      }
       return;
     }
-    const view = leaf.view;
-    const stillLedger =
-      view.getViewType() === LedgerViewType ||
-      (view instanceof MarkdownView &&
-        view.file?.path === this.plugin.settings.ledgerFile);
-    if (!view.containerEl.isConnected || !stillLedger) {
-      this.stop();
+    const dashboard = this.plugin.app.workspace
+      .getLeavesOfType(LedgerViewType)
+      .find((l) => l.view.containerEl.isShown());
+    if (dashboard) {
+      this.maybeStart(dashboard);
     }
   };
 }
+
+/**
+ * resumeIndex is where a tour left at step `saved` goes on when that step
+ * cannot be shown: at the last one before it that applies as things are. A step
+ * that needs something brought back first (see TourStep.restore) does not.
+ */
+export const resumeIndex = (steps: TourStep[], saved: number): number => {
+  for (let i = saved; i > 0; i--) {
+    const step = steps[i];
+    if (!step.restore && (!step.applies || step.applies())) {
+      return i;
+    }
+  }
+  return 0;
+};
